@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import SearchableEmployeeInfoSection from './components/SearchableEmployeeInfoSection';
 import TravelPurposeSection from './components/TravelPurposeSection';
-import { createEmptyPurposeEntry } from './components/travelPurposeEntries';
+import { createEmptyPurposeEntry, parsePurposes } from './components/travelPurposeEntries';
 import AccommodationSection from './components/AccommodationSection';
 import type { AccommodationEntry } from './components/accommodationEntries';
 import TravelArrangementSection from './components/TravelArrangementSection';
@@ -19,11 +19,25 @@ interface SavedForm {
   purposeEntries: TravelPurposeEntry[]; accommodationEntries: AccommodationEntry[];
   travelArrangements: TravelArrangement[]; lateSubmissionReason: string;
 }
+const hasFormContent = (form: SavedForm): boolean => Boolean(
+  form.lateSubmissionReason.trim() ||
+  form.purposeEntries.some((entry) => parsePurposes(entry.travelPurpose).length > 0 ||
+    entry.startDate || entry.endDate || entry.purposeRemarks?.trim()) ||
+  form.accommodationEntries.some((entry) => entry.hotelName.trim() || entry.checkInDate ||
+    entry.checkOutDate || entry.remarks?.trim()) ||
+  form.travelArrangements.some((entry) => entry.travelDate || entry.fromLocation.trim() ||
+    entry.toLocation.trim() || entry.specialArrangement || entry.justification?.trim() || entry.remarks?.trim() ||
+    entry.arrangementType === 'SELF_ARRANGEMENT'),
+);
 // sessionStorage survives a session timeout and re-login in the same tab, and is gone when
 // the tab closes, so a shared site PC does not keep someone's travel plans.
 const savedFormKey = (userId?: string) => `trf-new-form:${userId ?? ''}`;
 const readSavedForm = (userId?: string): SavedForm | null => {
-  try { return JSON.parse(sessionStorage.getItem(savedFormKey(userId)) ?? 'null') as SavedForm | null; }
+  if (!userId) return null;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(savedFormKey(userId)) ?? 'null') as SavedForm | null;
+    return saved && hasFormContent(saved) ? saved : null;
+  }
   catch { return null; }
 };
 
@@ -31,6 +45,8 @@ const TRFNewPage: React.FC = () => {
   const navigate = useNavigate();
   const { currentUser } = useAuthStore();
   const { createTRF, fetchAllData, employees } = useTRFStore();
+  // One key per form: a double click or network retry creates the TRF only once.
+  const idempotencyKey = useRef(crypto.randomUUID());
   const [saved] = useState(() => readSavedForm(currentUser?.id));
 
   // ── State: multi-purpose entries ──────────────────────────
@@ -53,9 +69,12 @@ const TRFNewPage: React.FC = () => {
     if (saved && !restoredToast.current) { restoredToast.current = true; toast.info('Isian TRF sebelumnya dipulihkan.'); }
   }, [saved]);
   useEffect(() => {
+    if (!currentUser?.id) return;
     try {
-      sessionStorage.setItem(savedFormKey(currentUser?.id), JSON.stringify(
-        { purposeEntries, accommodationEntries, travelArrangements, lateSubmissionReason } satisfies SavedForm));
+      const form: SavedForm = { purposeEntries, accommodationEntries, travelArrangements, lateSubmissionReason };
+      // Generated row IDs and empty defaults are not user input.
+      if (hasFormContent(form)) sessionStorage.setItem(savedFormKey(currentUser.id), JSON.stringify(form));
+      else sessionStorage.removeItem(savedFormKey(currentUser.id));
     } catch { /* storage blocked or full: the form still works, only without recovery */ }
   }, [currentUser?.id, purposeEntries, accommodationEntries, travelArrangements, lateSubmissionReason]);
   const discardSavedForm = () => { try { sessionStorage.removeItem(savedFormKey(currentUser?.id)); } catch { /* ignore */ } };
@@ -142,7 +161,7 @@ const TRFNewPage: React.FC = () => {
     setIsSubmitting(true);
     try {
       const input  = buildCreateInput();
-      const newTRF = await createTRF({...input,draft});
+      const newTRF = await createTRF({...input,draft}, idempotencyKey.current);
       if (!newTRF) throw new Error('Gagal membuat data');
 
       discardSavedForm();
