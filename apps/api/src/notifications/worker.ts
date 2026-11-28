@@ -25,7 +25,7 @@ export interface WorkerOptions {
    * normalized numbers; an empty set blocks everyone, which is the safe default.
    */
   allowlist: Set<string> | 'all';
-  documentLink: (trfId: string, key: string) => string;
+  documentLink: (trfId: string, key: string, path: string) => string;
   batchSize?: number;
   maxAttempts?: number;
 }

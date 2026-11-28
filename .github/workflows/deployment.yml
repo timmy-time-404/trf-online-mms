@@ -3,8 +3,10 @@ name: Deployment foundation
 on:
   pull_request:
   push:
-    branches: [dev, main]
+    # main runs this through deploy.yml (workflow_call), so a release waits for it.
+    branches: [dev]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -17,7 +19,7 @@ jobs:
       RELEASE_TAG: ci-${{ github.sha }}
       COMPOSE_FILE: deploy/compose.yaml
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Create temporary database secret
         # Root-owned like on the VPS: db-tools runs as root without CAP_DAC_OVERRIDE.
         run: sudo sh deploy/init-secrets.sh
