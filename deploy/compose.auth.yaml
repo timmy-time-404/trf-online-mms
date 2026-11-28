@@ -12,6 +12,8 @@ services:
       FONNTE_TOKEN_FILE: /run/secrets/fonnte_token
       # Development safety net: only these numbers ever receive messages.
       WA_ALLOWLIST: ${WA_ALLOWLIST:-}
+      # `required`: employees confirm their WhatsApp number with a code (go-live, with WA_MODE=all).
+      PHONE_VERIFICATION: ${PHONE_VERIFICATION:-off}
     secrets: [runtime_password, document_signing_key, fonnte_token]
     networks: [database, application]
     depends_on:

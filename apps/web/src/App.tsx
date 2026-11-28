@@ -26,6 +26,7 @@ const MainLayout = lazy(() => import('@/layout/MainLayout'));
 // Pages
 import LoginPage from '@/features/auth/LoginPage';
 const ChangePasswordPage = lazy(() => import('@/features/auth/ChangePasswordPage'));
+const VerifyPhonePage = lazy(() => import('@/features/auth/VerifyPhonePage'));
 const DashboardPage = lazy(() => import('@/features/dashboard/DashboardPage'));
 const ManpowerDashboardPage = lazy(() => import('@/features/manpower-dashboard/ManpowerDashboardPage'));
 const TRFDetailPage = lazy(() => import('@/features/trf/TRFDetailPage'));
@@ -119,6 +120,21 @@ const ProtectedRoute: React.FC<
         replace
       />
     );
+  }
+
+  // Q6b: after the password, the WhatsApp number must be confirmed before anything else.
+  if (
+    !currentUser.mustChangePassword &&
+    currentUser.phoneVerificationRequired &&
+    location.pathname !== '/verify-phone'
+  ) {
+    return <Navigate to="/verify-phone" replace />;
+  }
+  if (
+    !currentUser.phoneVerificationRequired &&
+    location.pathname === '/verify-phone'
+  ) {
+    return <Navigate to="/" replace />;
   }
 
   /*
@@ -292,6 +308,16 @@ const App: React.FC = () => {
             element={<LoginPage />}
           />
         </Route>
+
+        {/* Q6b: WhatsApp number verification, also without the sidebar */}
+        <Route
+          path="/verify-phone"
+          element={
+            <ProtectedRoute>
+              <VerifyPhonePage />
+            </ProtectedRoute>
+          }
+        />
 
         {/* FORCE CHANGE PASSWORD — tanpa sidebar */}
         <Route

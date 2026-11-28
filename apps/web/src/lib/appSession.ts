@@ -31,6 +31,8 @@ interface AppSessionApiUser {
   department?: string;
   isActive: boolean;
   mustChangePassword: boolean;
+  phoneVerificationRequired?: boolean;
+  phoneToVerify?: string;
 }
 
 interface SessionResponse { user: AppSessionApiUser; expiresAt?: string }
@@ -54,6 +56,8 @@ const toUser = (apiUser: AppSessionApiUser): User => ({
   department: apiUser.department,
   is_active: apiUser.isActive,
   mustChangePassword: apiUser.mustChangePassword,
+  phoneVerificationRequired: apiUser.phoneVerificationRequired ?? false,
+  phoneToVerify: apiUser.phoneToVerify,
 });
 
 const apiBase = () => import.meta.env.VITE_API_BASE_URL || '/api';

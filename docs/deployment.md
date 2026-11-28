@@ -60,6 +60,15 @@ Memulihkan database production setelah insiden:
 - Periksa RAM dan disk sebelum deployment. Batas kontainer saat ini cocok untuk
   fondasi kecil, lalu sesuaikan berdasarkan pengukuran saat fitur ditambahkan.
 
+## Verifikasi nomor WhatsApp
+
+Keputusan Q6b: karyawan mengonfirmasi nomor WhatsApp-nya dengan kode 6 angka yang dikirim lewat WhatsApp, **saat login pertama** (setelah ganti password) dan **setiap kali nomor HP-nya diubah**. Selama belum terverifikasi, semua endpoint selain verifikasi menjawab 403 `PHONE_UNVERIFIED`, dan aplikasi mengarahkan karyawan ke `/verify-phone`.
+
+- Aturannya hanya berlaku kalau `PHONE_VERIFICATION=required` di `deploy/.env`. Default-nya `off`, karena di pengembangan dan UAT WhatsApp hanya sampai ke nomor allowlist, sehingga hampir semua akun akan terkunci. Nyalakan saat go-live, bersama `WA_MODE=all`.
+- Kode berlaku 5 menit, maksimal 5 kali salah per kode, kirim ulang paling cepat setelah 60 detik, dan maksimal 5 kode per jam. Database hanya menyimpan hash kode.
+- Akun tanpa data karyawan (misalnya admin) atau tanpa nomor HP yang valid tidak diminta verifikasi.
+- Kalau Fonnte bermasalah, karyawan yang belum terverifikasi tidak bisa memakai aplikasi. Matikan sementara dengan `PHONE_VERIFICATION=off`, lalu `$FULL up -d api`.
+
 ## Menjalankan fondasi privat
 
 Jalankan dari root checkout pada Linux:

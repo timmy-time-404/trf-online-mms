@@ -7,15 +7,15 @@ DO $$
 BEGIN
   ASSERT current_setting('server_version_num')::int BETWEEN 170000 AND 179999,
     'Expected PostgreSQL 17';
-  ASSERT (SELECT count(*) FROM pg_tables WHERE schemaname = 'public') = 23, -- +1 admin_audit in 0011
+  ASSERT (SELECT count(*) FROM pg_tables WHERE schemaname = 'public') = 24, -- +1 admin_audit in 0011, +1 phone_verification_codes in 0014
     'Unexpected table count';
   ASSERT (SELECT count(*) FROM pg_views WHERE schemaname = 'public') = 1,
     'Unexpected view count';
   ASSERT (SELECT count(*) FROM pg_sequences WHERE schemaname = 'public') = 3, -- +1 trf_number_seq in 0010
     'Unexpected sequence count';
-  ASSERT (SELECT count(*) FROM pg_indexes WHERE schemaname = 'public') = 107, -- +9 in 0011
+  ASSERT (SELECT count(*) FROM pg_indexes WHERE schemaname = 'public') = 109, -- +9 in 0011, +2 in 0014
     'Unexpected index count';
-  ASSERT (SELECT count(*) FROM pg_constraint WHERE connamespace = 'public'::regnamespace) = 176, -- +3 in 0006/0007, +6 in 0011
+  ASSERT (SELECT count(*) FROM pg_constraint WHERE connamespace = 'public'::regnamespace) = 178, -- +3 in 0006/0007, +6 in 0011, +2 in 0014
     'Unexpected constraint count';
   ASSERT (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace) = 51, -- +3 in 0006, +1 in 0011, +1 in 0013
     'Unexpected routine count';

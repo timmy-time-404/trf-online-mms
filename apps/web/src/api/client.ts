@@ -17,6 +17,9 @@ export const apiRequest = async <T>(path: string, options: { method?: string; bo
     body: options.body === undefined ? undefined : options.body instanceof FormData ? options.body : JSON.stringify(options.body),
   });
   const payload = await response.json().catch(() => null);
+  // Q6b: the number changed mid-session; a full load re-reads the session and routes to verification.
+  if (response.status === 403 && payload?.code === 'PHONE_UNVERIFIED' && window.location.pathname !== '/verify-phone')
+    window.location.assign('/verify-phone');
   if (!response.ok) {
     if (response.status === 401) window.dispatchEvent(new Event(APP_SESSION_INVALID_EVENT));
     if (path.startsWith('/trfs') && response.status===409) toast.error('Data sudah diubah orang lain, muat ulang.');

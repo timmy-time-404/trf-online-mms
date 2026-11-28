@@ -3,6 +3,8 @@ import { createMiddleware } from 'hono/factory';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { userRoleSchema, type UserRole } from '@trf/shared';
 import type { openDatabase } from '../db/connection.ts';
+import { normalizeIndonesianPhone } from '../notifications/render.ts';
+import { phoneVerificationEnforced } from '../modules/phone-verification/routes.ts';
 
 export interface Actor {
   id: string; role: UserRole; department: string | null; employeeId: string | null;
@@ -11,7 +13,7 @@ export interface Actor {
 export type AuthEnv = { Variables: { actor: Actor } };
 // A user who still has an HR-issued temporary password may only change it (the UI enforces the
 // same); otherwise anyone who knows the temporary password could act as that employee.
-export const requireSession = (db: ReturnType<typeof openDatabase>, { allowTemporaryPassword = false } = {}) =>
+export const requireSession = (db: ReturnType<typeof openDatabase>, { allowTemporaryPassword = false, allowUnverifiedPhone = false } = {}) =>
   createMiddleware<AuthEnv>(async (c, next) => {
   c.header('Cache-Control', 'no-store');
   const token = getCookie(c, '__Host-trf-session');
@@ -25,7 +27,8 @@ export const requireSession = (db: ReturnType<typeof openDatabase>, { allowTempo
       and s.expires_at>now() and s.created_at>now()-interval '12 hours' and u.is_active=true
     returning u.id,u.role,u.department,coalesce(u.employee_id,linked.id) as employee_id,
       u.username,coalesce(e.employee_name,linked.employee_name,u.username) as display_name,s.expires_at,
-      u.must_change_password`;
+      u.must_change_password,coalesce(e.phone,linked.phone) as phone,
+      coalesce(e.phone_verified,linked.phone_verified) as phone_verified`;
   const role = userRoleSchema.safeParse(row?.role);
   if (!row || !role.success) {
     deleteCookie(c, '__Host-trf-session', { path: '/', secure: true, httpOnly: true, sameSite: 'Lax' });
@@ -33,6 +36,12 @@ export const requireSession = (db: ReturnType<typeof openDatabase>, { allowTempo
   }
   if (row.must_change_password && !allowTemporaryPassword) {
     return c.json({ message: 'Ubah temporary password sebelum melanjutkan.' }, 403);
+  }
+  // Q6b: once required, an unconfirmed WhatsApp number blocks everything except confirming it.
+  if (!row.must_change_password && !allowUnverifiedPhone && phoneVerificationEnforced()) {
+    const phone = normalizeIndonesianPhone(row.phone);
+    if (phone && row.phone_verified !== phone)
+      return c.json({ message: 'Verifikasi nomor WhatsApp sebelum melanjutkan.', code: 'PHONE_UNVERIFIED' }, 403);
   }
   c.set('actor', { id: row.id, role: role.data, department: row.department, employeeId: row.employee_id,
     username: row.username, displayName: row.display_name });
