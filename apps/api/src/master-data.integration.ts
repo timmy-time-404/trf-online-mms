@@ -104,6 +104,9 @@ try {
   const listed = await (await expectStatus(request('SUPER_ADMIN', '/users'), 200)).text();
   assert.ok(!listed.includes('temporaryPassword') && !listed.includes(managed.temporaryPassword));
   await expectStatus(request('SUPER_ADMIN', '/users', 'POST', body), 409);
+  // 0015: one email may serve several accounts; only the username must be unique.
+  const sharedEmail = await (await expectStatus(request('SUPER_ADMIN', '/users', 'POST', { ...body, username: randomUUID() }), 201)).json() as typeof managed;
+  users.push(sharedEmail.user.id);
   await expectStatus(request('SUPER_ADMIN', '/users', 'POST', { ...body, username: randomUUID(), email: 'invalid' }), 400);
   await expectStatus(request('SUPER_ADMIN', '/users/' + second.user.id, 'PUT', { password_hash: 'injected' }), 400);
   await expectStatus(request('SUPER_ADMIN', '/users/not-an-id', 'DELETE'), 400);

@@ -107,6 +107,8 @@ try {
   assert.ok(account?.must_change_password); assert.ok(account?.password_hash.startsWith('$argon2id$'));
   assert.ok(await verify(account!.password_hash,credentials.temporaryPassword));
   const adminOnboard = await invoke('SUPER_ADMIN','/employee-management',{action:'create',...profile,email:'admin-onboarded@example.invalid',employeeCode:'7654321',operationKey:randomUUID()});
+  // 0015: onboarding accepts an email another employee already uses.
+  await invoke('HR','/employee-management',{action:'create',...profile,employeeCode:'2222222',operationKey:randomUUID()});
   const adminEmployee = (adminOnboard.result as typeof result).employee.id;
   await invoke('HR','/employee-management',{action:'update',...profile,email:'admin-onboarded@example.invalid',employeeId:adminEmployee,operationKey:randomUUID()});
   for(const isActive of [false,true]) await invoke('SUPER_ADMIN','/employee-management',{action:'set_active',employeeId:adminEmployee,isActive,operationKey:randomUUID(),remarks:'Admin activation test'});
