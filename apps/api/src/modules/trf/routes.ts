@@ -3,11 +3,21 @@ import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
+import { businessDate } from '@trf/shared';
 import { etag, expectedVersion } from './concurrency.ts';
 import { requireRole, requireSession, type AuthEnv } from '../../middleware/auth.ts';
 import type { openDatabase } from '../../db/connection.ts';
 import { createTRFService } from './service.ts';
 import { createWorkflowService } from './workflowService.ts';
+
+/** Same day `months` later (negative for earlier), clamped to the month's last day. */
+export function addMonths(date: string, months: number) {
+  const [y, m, d] = date.split('-').map(Number);
+  const target = new Date(Date.UTC(y!, m! - 1 + months, 1));
+  const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(d!, last));
+  return target.toISOString().slice(0, 10);
+}
 
 export function createTRFRoutes(db: ReturnType<typeof openDatabase>, origin: string) {
   const app = new Hono<AuthEnv>();
@@ -30,8 +40,15 @@ export function createTRFRoutes(db: ReturnType<typeof openDatabase>, origin: str
   const body = async (request: { json: () => Promise<unknown> }) => {
     try { return await request.json(); } catch { throw new HTTPException(400, { message: 'JSON tidak valid.' }); }
   };
-  app.get('/', async (c) => { const items=await service.list(c.get('actor'));
-    c.header('ETag',`"${createHash('sha256').update(JSON.stringify(items)).digest('hex')}"`); return c.json(items); });
+  // Q4: finished TRFs from the last 12 months by default; `?from=YYYY-MM-DD` or `?from=all` for more.
+  app.get('/', async (c) => {
+    const from = c.req.query('from');
+    if (from !== undefined && from !== 'all' && !z.iso.date().safeParse(from).success)
+      return c.json({ message: 'Parameter from harus berupa tanggal (YYYY-MM-DD) atau all.' }, 400);
+    const items=await service.list(c.get('actor'), from === 'all' ? undefined : from ?? addMonths(businessDate(), -12));
+    c.header('ETag',`"${createHash('sha256').update(JSON.stringify(items)).digest('hex')}"`);
+    return c.json(items);
+  });
   app.get('/context', async (c) => c.json(await service.context(c.get('actor'))));
   app.get('/queue', async (c) => c.json(await workflow.queue(c.get('actor'))));
   app.get('/:id', async (c) => { const item=await service.detail(c.get('actor'),c.req.param('id')); c.header('ETag',etag(item.version)); return c.json(item); });
@@ -54,7 +71,6 @@ export function createTRFRoutes(db: ReturnType<typeof openDatabase>, origin: str
   app.post('/:id/process', requireRole('GA'), async (c) => c.json(await workflow.act(c.get('actor'), c.req.param('id'), 'process', await body(c.req),expectedVersion(c.req.header('If-Match')))));
   app.onError((error, c) => {
     if (error instanceof HTTPException) return c.json({ message: error.message }, error.status);
-    console.error('TRF request failed.', error instanceof Error ? error.name : 'UnknownError');
     return c.json({ message: 'Permintaan TRF gagal. Silakan coba kembali.' }, 500);
   });
   return app;

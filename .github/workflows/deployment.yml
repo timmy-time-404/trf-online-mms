@@ -64,6 +64,21 @@ jobs:
             exit 1
           fi
           docker compose exec -T db psql -X -U trf_owner -d trf -v ON_ERROR_STOP=1 < db/tests/seed-contract.sql
+      - name: Go-live reset leaves an empty production database
+        shell: bash
+        run: |
+          set -euo pipefail
+          TRF_ROOT="$PWD" TRF_BACKUPS="$RUNNER_TEMP/backups" TRF_ENV_FILE=/dev/null             TRF_OVERLAYS="-f deploy/compose.auth.yaml" APP_DOMAIN=meong-mms.org             BOOTSTRAP_ADMIN_EMAIL=admin@example.invalid sh deploy/golive-reset.sh --confirm="$(date +%Y-%m-%d)"
+          q() { docker compose exec -T db psql -X -U trf_owner -d trf -Atc "$1"; }
+          test "$(q "select count(*) from public.users where role='SUPER_ADMIN' and must_change_password")" = 1
+          test "$(q 'select (select count(*) from public.users) + (select count(*) from public.employees) + (select count(*) from public.trfs) + (select count(*) from public.status_history)')" = 1
+          test "$(q 'select count(*) from public.roster_patterns')" = 5
+          test -z "$(q "select current_setting('trf.environment', true)")"
+          sudo test -s deploy/secrets/superadmin-credentials.json
+          ls "$RUNNER_TEMP"/backups/pre-golive-*.dump
+          docker compose exec -T db psql -X -U trf_owner -d trf -v ON_ERROR_STOP=1 < deploy/verify-schema.sql
+          # Refuses to run without today's confirmation, so a pasted command cannot reset by accident.
+          if TRF_ROOT="$PWD" BOOTSTRAP_ADMIN_EMAIL=x@example.invalid sh deploy/golive-reset.sh --confirm=2000-01-01; then exit 1; fi
       - name: Verify gateway and database
         shell: bash
         run: |

@@ -136,6 +136,13 @@ try {
   assert.equal(result.skipped, 1); assert.equal(sent.length, 0);
   const [skipped] = await admin`select status from public.notification_outbox where id=${outside!.id}`;
   assert.equal(skipped?.status, 'SKIPPED');
+  // WA_MODE=all (production) → any valid number receives the message.
+  const [anyone] = await enqueue('081299999999');
+  result = await deliverDue(runtime, { send: ok, allowlist: 'all', documentLink: link });
+  assert.equal(result.sent, 1); assert.equal(sent[0]?.target, '6281299999999');
+  const [delivered] = await admin`select status from public.notification_outbox where id=${anyone!.id}`;
+  assert.equal(delivered?.status, 'SENT');
+  sent.length = 0;
 
   // Provider failure → retry with backoff, then FAILED after max attempts.
   const [flaky] = await enqueue('082398454988');

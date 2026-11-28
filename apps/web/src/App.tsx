@@ -12,6 +12,7 @@ import {
 } from 'react-router-dom';
 
 import { Toaster } from '@/components/ui/sonner';
+import { toast } from 'sonner';
 import PageErrorBoundary from '@/components/common/PageErrorBoundary';
 import {
   APP_SESSION_INVALID_EVENT,
@@ -262,10 +263,15 @@ const App: React.FC = () => {
       return;
     }
 
+    // Each load runs even if another fails, so one broken endpoint does not leave every list empty.
+    // Kept in order: fetchTRFs must run after fetchEmployees, it merges TRF owners into `employees`.
     const loadData = async () => {
-      await fetchReferenceMaster();
-      await fetchEmployees();
-      await fetchTRFs();
+      let failed = false;
+      for (const load of [fetchReferenceMaster, fetchEmployees, fetchTRFs])
+        await load().catch(() => { failed = true; });
+      if (failed)
+        toast.error('Sebagian data gagal dimuat.', { id: 'initial-load', duration: Infinity,
+          action: { label: 'Coba lagi', onClick: () => void loadData() } });
     };
 
     void loadData();
