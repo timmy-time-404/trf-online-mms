@@ -16,6 +16,8 @@ import { createManpowerDashboardRoutes } from './modules/manpower-dashboard/rout
 import { createEarlyRecallRoutes } from './modules/early-recall-workflow/routes.ts';
 import { createDocumentRoutes, createPublicDocumentRoutes } from './modules/documents/routes.ts';
 import type { FileStorage } from './modules/documents/storage.ts';
+import { requestLog } from './logging.ts';
+import { createClientErrorRoutes } from './clientErrors.ts';
 
 /** Optional services; document routes are mounted only when storage is configured. */
 export interface AppServices { storage?: FileStorage; documentSigningKey?: string }
@@ -26,8 +28,12 @@ export interface AppServices { storage?: FileStorage; documentSigningKey?: strin
  */
 export const createApp = (database?: ReturnType<typeof openDatabase>, origin?: string, services: AppServices = {}) => {
   const app = new Hono();
+  app.use('*', requestLog);
+  // Last resort for routes without their own handler; the access log records the error.
+  app.onError((_error, c) => c.json({ message: 'Permintaan gagal. Silakan coba kembali.' }, 500));
 
   app.get('/health', (c) => c.json({ status: 'ok' }));
+  if (origin) app.route('/client-errors', createClientErrorRoutes(origin));
   // Readiness: the API can reach PostgreSQL. `/health` stays a cheap liveness probe for the container.
   if (database) app.get('/health/ready', async (c) => {
     let timer: NodeJS.Timeout | undefined;

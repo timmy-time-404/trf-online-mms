@@ -54,7 +54,6 @@ export function createTRFRoutes(db: ReturnType<typeof openDatabase>, origin: str
   app.post('/:id/process', requireRole('GA'), async (c) => c.json(await workflow.act(c.get('actor'), c.req.param('id'), 'process', await body(c.req),expectedVersion(c.req.header('If-Match')))));
   app.onError((error, c) => {
     if (error instanceof HTTPException) return c.json({ message: error.message }, error.status);
-    console.error('TRF request failed.', error instanceof Error ? error.name : 'UnknownError');
     return c.json({ message: 'Permintaan TRF gagal. Silakan coba kembali.' }, 500);
   });
   return app;
