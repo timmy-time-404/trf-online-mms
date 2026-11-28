@@ -60,6 +60,30 @@ Memulihkan database production setelah insiden:
 - Periksa RAM dan disk sebelum deployment. Batas kontainer saat ini cocok untuk
   fondasi kecil, lalu sesuaikan berdasarkan pengukuran saat fitur ditambahkan.
 
+## Go-live
+
+Database yang sekarang dipakai untuk UAT akan menjadi database production, tetapi **di-reset** dulu ke kondisi awal saat go-live (keputusan Q8b). Tanggal cutover ditentukan HR.
+
+**Target pemulihan (Q5b):**
+- **RTO 4 jam:** waktu maksimal aplikasi boleh tidak bisa dipakai sampai dipulihkan di VPS baru dari backup B2.
+- **RPO 24 jam:** backup berjalan sekali sehari, jadi data maksimal 1 hari bisa hilang.
+- Kalau TRF sudah ramai, ubah `OnCalendar` di `trf-backup.timer` menjadi tiap 6 jam (`*-*-* 00/6:00:00 UTC`).
+- Satu VPS diterima sebagai single point of failure.
+
+**Urutan pada hari go-live** (di VPS, dari `/opt/trf-dev/foundation`, dengan `FULL="sudo docker compose --env-file deploy/.env -f deploy/compose.yaml -f deploy/compose.auth.yaml -f deploy/compose.domain.yaml"`):
+1. Umumkan jendela maintenance. Pastikan rilis terakhir `main` sudah ter-deploy.
+2. Reset. Skrip ini membuat dump dan memverifikasinya lebih dulu, lalu membuat ulang database dari migrasi, mengosongkan dokumen, dan membuat pola roster resmi (D14) serta SUPER_ADMIN pertama:
+   ```bash
+   sudo BOOTSTRAP_ADMIN_EMAIL=<email admin> sh deploy/golive-reset.sh --confirm=$(date +%Y-%m-%d)
+   sudo cat deploy/secrets/superadmin-credentials.json
+   ```
+   Login sebagai `superadmin`, ganti password, lalu hapus file tersebut: `sudo rm deploy/secrets/superadmin-credentials.json`.
+3. Rotasi secret yang pernah dipakai saat pengembangan: `document_signing_key`, password runtime (`runtime_password` + `provision-runtime`), dan token Fonnte. Lalu `$FULL up -d`.
+4. HR/GA memasukkan data asli: department (reference master), lokasi, hotel, karyawan dan akun, serta roster. Password awal karyawan adalah tanggal lahir masing-masing (Q3b), wajib diganti saat login pertama, dan kedaluwarsa setelah 7 hari kalau belum dipakai.
+5. Di `deploy/.env`, set `WA_MODE=all` (Q6), lalu `$FULL up -d api`.
+6. Nyalakan backup: `sudo systemctl enable --now trf-backup.timer`. Jalankan backup pertama dan uji restore (`trf-restore-test`). Hapus snapshot dummy lama dari restic bila tidak diperlukan.
+7. Pasang heartbeat backup (`HEARTBEAT_URL`), lalu arahkan UptimeRobot ke `/api/health/ready`.
+
 ## Menjalankan fondasi privat
 
 Jalankan dari root checkout pada Linux:
