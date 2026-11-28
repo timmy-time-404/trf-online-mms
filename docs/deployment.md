@@ -219,8 +219,9 @@ roster/OS, dokumen, serta notifikasi dan verifikasi terhadap spesifikasi lama.
 Siapkan satu akun per role, termasuk `superadmin` dan `adm_hrmd_01`, dengan password
 sementara berbeda; kewajiban ganti password akun dummy ditunda selama pengujian.
 Siapkan fixture yang saling terhubung.
-Pengiriman WhatsApp uji wajib dibatasi di backend ke dua nomor yang disetujui
-pemilik; layanan pengiriman belum dikonfigurasi pada fondasi ini.
+Pengiriman WhatsApp diatur oleh `WA_MODE` di `deploy/.env`:
+- `allowlist` (default): hanya nomor di `WA_ALLOWLIST`, yang dipakai selama pengembangan dan UAT. Nomor lain dicatat `SKIPPED` di `notification_outbox`.
+- `all`: semua karyawan dengan nomor HP valid. Nyalakan hanya di production, setelah data karyawan asli masuk dan data dummy dikosongkan, lalu `$FULL up -d api`. Log API mencatat mode yang aktif saat start.
 
 Domain terbaru yang dikonfirmasi pemilik adalah `meong-mms.org`.
 Gateway TLS untuk uji WP1 memakai overlay berikut setelah build dan migrasi:
