@@ -21,3 +21,8 @@ CREATE TRIGGER users_track_temporary_password BEFORE INSERT OR UPDATE OF passwor
 
 -- Employee Management stores the birth date the first password is made from.
 GRANT UPDATE (birth_date) ON public.employees TO trf_auth_runtime;
+
+-- Login records why a correct password was refused.
+ALTER TABLE public.app_login_attempts DROP CONSTRAINT app_login_attempts_failure_reason_check;
+ALTER TABLE public.app_login_attempts ADD CONSTRAINT app_login_attempts_failure_reason_check CHECK (failure_reason IS NULL
+  OR failure_reason IN ('INVALID_CREDENTIALS', 'ACCOUNT_INACTIVE', 'RATE_LIMITED', 'SERVER_ERROR', 'TEMPORARY_PASSWORD_EXPIRED'));
