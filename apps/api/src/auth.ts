@@ -8,12 +8,14 @@ import type { openDatabase } from './db/connection.ts';
 
 type Database = ReturnType<typeof openDatabase>;
 const COOKIE = '__Host-trf-session';
+export const TEMPORARY_PASSWORD_DAYS = 7;
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const loginSchema = z.object({ username: z.string().trim().min(1).max(128), password: z.string().min(1).max(256) });
 interface Account {
   id: string; username: string; email: string; role: string;
   employee_id: string | null; department: string | null;
   is_active: boolean; must_change_password: boolean; password_hash: string | null;
+  temporary_password_set_at: Date | null;
 }
 const publicUser = (user: Account) => ({
   id: user.id, username: user.username, email: user.email, role: user.role,
@@ -70,6 +72,13 @@ export const createAuthRoutes = (db: Database, origin: string) => {
           // password check must win, or the new session would survive the session revocation.
           const [current] = await tx<Account[]>`select * from public.users where id=${user.id} for update`;
           if (current?.is_active !== true || current.password_hash !== user.password_hash) return { denied: true } as const;
+          // Q3b: a temporary password (birth date) unused for 7 days no longer works; HR resets it.
+          const issued = current.temporary_password_set_at;
+          if (current.must_change_password && issued && Date.now() - new Date(issued).getTime() > TEMPORARY_PASSWORD_DAYS * 86_400_000) {
+            await tx`update public.app_login_attempts set failure_reason='TEMPORARY_PASSWORD_EXPIRED', user_id=${user.id}
+              where id=${reserved}`;
+            return { expired: true } as const;
+          }
           await tx`update public.app_login_attempts set succeeded=true, failure_reason=null, user_id=${user.id}
             where id=${reserved}`;
           const token = randomBytes(32).toString('base64url');
@@ -82,6 +91,8 @@ export const createAuthRoutes = (db: Database, origin: string) => {
       }
       if ('limited' in result) return c.json({ message: 'Terlalu banyak percobaan. Coba lagi setelah 15 menit.' }, 429);
       if ('denied' in result) return c.json({ message: 'Username atau password salah.' }, 401);
+      if ('expired' in result) return c.json({ message:
+        `Password awal sudah tidak berlaku karena tidak dipakai selama ${TEMPORARY_PASSWORD_DAYS} hari. Minta HR melakukan reset password.` }, 403);
       // Rotate any previous session without returning the session secret to JavaScript.
       const previous = getCookie(c, COOKIE);
       if (previous) await db`update public.app_sessions set revoked_at=now(), revoke_reason='LOGIN_ROTATED'

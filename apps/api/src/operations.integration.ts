@@ -92,12 +92,17 @@ try {
   await check(request(null,'/auth/change-password',{currentPassword:password,newPassword:'Changed123!'}),401);
   const site = (await admin`select id from public.locations where code='WP4-SITE'`)[0]!;
   const profile = { employeeName:'Onboarded Employee',employeeType:'EMPLOYEE',email:'onboarded@example.invalid',phone:'082398454988',
-    department:'HRMD',jobTitle:'Engineer',joinDate:'2026-01-01',rosterCode:'8:2',siteLocationId:site.id,plannedD1:'2026-10-01' };
+    department:'HRMD',jobTitle:'Engineer',joinDate:'2026-01-01',birthDate:'1995-08-17',rosterCode:'8:2',siteLocationId:site.id,plannedD1:'2026-10-01' };
   const operationKey = randomUUID();
   const onboard = await invoke('HR','/employee-management',{action:'create',...profile,employeeCode:'1234567',operationKey});
   const credentials = onboard.credentials as { username: string; temporaryPassword: string; shownOnce: boolean };
   assert.equal(credentials.shownOnce,true);
+  // Q3b: the first password is the birth date as DDMMYYYY, and the birth date is stored.
+  assert.equal(credentials.temporaryPassword,'17081995');
+  const withoutBirthDate: Partial<typeof profile> = { ...profile }; delete withoutBirthDate.birthDate;
+  await invoke('HR','/employee-management',{action:'create',...withoutBirthDate,email:'no-birth@example.invalid',employeeCode:'1111111',operationKey:randomUUID()},400);
   const result = onboard.result as { employee: { id: string }; user: { id: string }; site_cycle: { id: string } };
+  assert.equal((await admin`select birth_date::text as d from public.employees where id=${result.employee.id}`)[0]?.d,'1995-08-17');
   const [account] = await admin`select password_hash,must_change_password from public.users where id=${result.user.id}`;
   assert.ok(account?.must_change_password); assert.ok(account?.password_hash.startsWith('$argon2id$'));
   assert.ok(await verify(account!.password_hash,credentials.temporaryPassword));
@@ -113,7 +118,7 @@ try {
   const reset2 = await invoke('SUPER_ADMIN','/employee-management',{...resetBody,operationKey:randomUUID()});
   const firstPassword = (reset.credentials as typeof credentials).temporaryPassword;
   const nextPassword = (reset2.credentials as typeof credentials).temporaryPassword;
-  assert.notEqual(firstPassword,nextPassword); assert.notEqual(nextPassword,'1234567');
+  assert.equal(firstPassword,'17081995'); assert.equal(nextPassword,'17081995');
   assert.ok(await verify((await admin`select password_hash from public.users where id=${result.user.id}`)[0]!.password_hash,nextPassword));
   const login = (username: string, secret: string) => app.request('/auth/login',{ method:'POST',headers:{ Origin:origin,'Content-Type':'application/json' },body:JSON.stringify({username,password:secret}) });
   const loggedIn = await check(login('1234567',nextPassword),200);
@@ -122,6 +127,10 @@ try {
   // The temporary password is enforced by the session itself, not only by selected modules.
   await check(app.request('/trfs',{headers:{Cookie:loginCookie}}),403);
   await check(app.request('/auth/me',{headers:{Cookie:loginCookie}}),200);
+  // Q3b: an unused temporary password expires after 7 days; an HR reset issues a fresh one.
+  await admin`update public.users set temporary_password_set_at=now()-interval '8 days' where id=${result.user.id}`;
+  const expired = await check(login('1234567',nextPassword),403);
+  assert.match(((await expired.json()) as { message: string }).message, /tidak dipakai selama 7 hari/);
   await invoke('HR','/employee-management',{...resetBody,operationKey:randomUUID()});
   await check(app.request('/auth/me',{headers:{Cookie:loginCookie}}),401);
   await invoke('HR','/employee-management',{action:'set_active',employeeId:result.employee.id,isActive:false,operationKey:randomUUID(),remarks:'Test deactivate'});
