@@ -112,7 +112,7 @@ describe('new TRF session recovery', () => {
       startDate: '2030-01-01', endDate: '2030-01-02', purposeRemarks: 'Training' }]));
     expect(sessionStorage.getItem(key)).not.toBeNull();
     await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Submit TRF')!.click());
-    await act(async () => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Submit')!.click());
+    await act(async () => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Kirim')!.click());
     expect(mocks.createTRF.mock.calls[0]?.[0]).toMatchObject({ draft: false });
     expect(sessionStorage.getItem(key)).toBeNull();
     expect(mocks.navigate).toHaveBeenCalledWith('/trf/created-trf');
