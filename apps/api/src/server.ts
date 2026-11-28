@@ -34,11 +34,13 @@ const fonnteToken = readSecret(process.env.FONNTE_TOKEN_FILE);
 const workerDb = database && storage && fonnteToken ? openDatabase({ requestTimeouts: true }) : undefined;
 const stopWorker = workerDb ? startOutboxWorker(workerDb, {
   send: fonnteSender(fonnteToken),
-  allowlist: new Set((process.env.WA_ALLOWLIST ?? '').split(',').map(normalizeIndonesianPhone).filter((n): n is string => !!n)),
+  allowlist: process.env.WA_MODE === 'all' ? 'all'
+    : new Set((process.env.WA_ALLOWLIST ?? '').split(',').map(normalizeIndonesianPhone).filter((n): n is string => !!n)),
   documentLink: (trfId, key) => `${origin}/api/public/documents/${signGrant(documentSigningKey, {
     trfId, key, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 })}`,
 }) : undefined;
 if (database && !workerDb) console.log('WhatsApp delivery disabled: Fonnte token not configured; outbox stays pending.');
+if (workerDb) console.log(process.env.WA_MODE === 'all' ? 'WhatsApp delivery: all employees (WA_MODE=all).' : 'WhatsApp delivery: allowlist only.');
 
 let shuttingDown = false;
 const shutdown = () => {
