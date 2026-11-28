@@ -201,6 +201,9 @@ interface TRFState {
   deleteEmployee: (id: string) => Promise<void>;
 
   fetchTRFs: () => Promise<void>;
+  /** `recent`: finished TRFs from the last 12 months (server default) plus all in progress. */
+  trfRange: 'recent' | 'all';
+  setTRFRange: (range: 'recent' | 'all') => Promise<void>;
 
   getTRFById: (id: string) => TRF | undefined;
   getTRFsByEmployee: (employeeId: string) => TRF[];
@@ -270,6 +273,7 @@ export const useTRFStore = create<TRFState>()(
   persist(
     (set, get) => ({
       trfs: [],
+      trfRange: 'recent',
       statusHistory: [],
       employees: [],
       users: [],
@@ -330,10 +334,15 @@ export const useTRFStore = create<TRFState>()(
         await get().fetchEmployees();
       },
 
+      setTRFRange: async (trfRange) => {
+        set({ trfRange });
+        await get().fetchTRFs();
+      },
+
       fetchTRFs: async () => {
         const userId = useAuthStore.getState().currentUser?.id;
         const [trfs, context] = await Promise.all([
-          apiRequest<TRF[]>('/trfs'),
+          apiRequest<TRF[]>(get().trfRange === 'all' ? '/trfs?from=all' : '/trfs'),
           apiRequest<{ employees: Employee[] }>('/trfs/context'),
         ]);
         if (useAuthStore.getState().currentUser?.id !== userId) return;
