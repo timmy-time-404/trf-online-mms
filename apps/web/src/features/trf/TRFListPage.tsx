@@ -96,7 +96,7 @@ const TRFListPage: React.FC = () => {
     (state) => state.deleteTRF,
   );
 
-  const { getVisibleTRFs } = useTRFStore();
+  const { getVisibleTRFs, trfRange, setTRFRange } = useTRFStore();
 
   const [searchQuery, setSearchQuery] =
     React.useState('');
@@ -343,6 +343,20 @@ const TRFListPage: React.FC = () => {
                   {option.label}
                 </SelectItem>
               ))}
+            </SelectContent>
+          </Select>
+
+          {/* Q4: older finished TRFs load only on request, to keep the list light on phones. */}
+          <Select
+            value={trfRange}
+            onValueChange={(value) => void setTRFRange(value as 'recent' | 'all')}
+          >
+            <SelectTrigger className="w-full lg:w-56" aria-label="Rentang waktu TRF">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper" align="start" sideOffset={6}>
+              <SelectItem value="recent">12 bulan terakhir</SelectItem>
+              <SelectItem value="all">Semua waktu</SelectItem>
             </SelectContent>
           </Select>
 

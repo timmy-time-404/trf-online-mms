@@ -91,6 +91,21 @@ try {
   assert.deepEqual(await (await expectStatus(request('HOD', ''), 200)).json(), []);
   await admin`update public.users set department=' HRMD ' where id=${userIds.get('HOD')!}`;
   await expectStatus(request('EMPLOYEE', '/context'), 200);
+  // Q4: finished TRFs older than 12 months are hidden by default; ones still in progress never are.
+  const oldDone = randomUUID(), oldOpen = randomUUID();
+  for (const [id, status] of [[oldDone, 'GA_PROCESSED'], [oldOpen, 'SUBMITTED']] as const) {
+    await admin`insert into public.trfs(id,trf_number,employee_id,department,travel_purpose,start_date,end_date,purpose_remarks,status,created_at)
+      select ${id},${'WP1-' + id},id,department,'TRAINING','2024-12-01','2024-12-02','Training',${status},now()-interval '2 years'
+      from public.employees where id=${employeeA}`;
+    createdTRFs.push(id);
+  }
+  const listIds = async (query: string) => ((await (await expectStatus(request('HR', query), 200)).json()) as { id: string }[]).map((r) => r.id);
+  const recent = await listIds('');
+  assert.ok(!recent.includes(oldDone) && recent.includes(oldOpen), 'default hides old finished TRFs only');
+  const everything = await listIds('?from=all');
+  assert.ok(everything.includes(oldDone) && everything.includes(oldOpen), 'from=all returns every TRF');
+  assert.ok((await listIds('?from=2020-01-01')).includes(oldDone), 'an explicit date reaches further back');
+  await expectStatus(request('HR', '?from=yesterday'), 400);
   await expectStatus(request('HOD', '/not-an-id'), 400);
   // D8: preserve the legacy fixture dates with a late submission reason.
   const input = { lateSubmissionReason: 'Integration fixture', employeeId: employeeA, department: 'spoofed', travelPurpose: 'TRAINING', startDate: '2026-12-01', endDate: '2026-12-02', purposeRemarks: 'Training', travelArrangements: [] };
