@@ -55,8 +55,8 @@ const TRFListTable: React.FC<TRFListTableProps> = ({
     return (
       <div className="text-center py-12 bg-gray-50 rounded-xl">
         <FileText className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-        <h3 className="text-lg font-medium text-gray-900">No TRF found</h3>
-        <p className="text-gray-500 mt-1">Create a new travel request to get started</p>
+        <h3 className="text-lg font-medium text-gray-900">Belum ada TRF</h3>
+        <p className="text-gray-500 mt-1">Buat travel request baru untuk memulai</p>
       </div>
     );
   }
@@ -162,6 +162,8 @@ const TRFListTable: React.FC<TRFListTableProps> = ({
                           variant="ghost"
                           size="icon"
                           className="h-8 w-8 text-gray-500 hover:text-gray-900 hover:bg-gray-100"
+                            aria-label={`Lihat TRF ${trf.trfNumber}`}
+                            title="Lihat TRF"
                           onClick={(e) => {
                             e.stopPropagation();
                             navigate(`/trf/${trf.id}`);
@@ -175,6 +177,8 @@ const TRFListTable: React.FC<TRFListTableProps> = ({
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8 text-blue-500 hover:text-blue-700 hover:bg-blue-50"
+                            aria-label={`Edit TRF ${trf.trfNumber}`}
+                            title="Edit TRF"
                             onClick={(e) => {
                               e.stopPropagation();
                               navigate(`/trf/${trf.id}/edit`);
@@ -189,6 +193,8 @@ const TRFListTable: React.FC<TRFListTableProps> = ({
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8 text-red-500 hover:text-red-700 hover:bg-red-50"
+                            aria-label={`Hapus TRF ${trf.trfNumber}`}
+                            title="Hapus TRF"
                             onClick={(e) => {
                               e.stopPropagation();
                               onDelete(trf.id);
