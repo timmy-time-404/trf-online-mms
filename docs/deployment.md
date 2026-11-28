@@ -60,6 +60,29 @@ Memulihkan database production setelah insiden:
 - Periksa RAM dan disk sebelum deployment. Batas kontainer saat ini cocok untuk
   fondasi kecil, lalu sesuaikan berdasarkan pengukuran saat fitur ditambahkan.
 
+## Go-live
+
+Database yang sekarang dipakai untuk UAT akan menjadi database production, tetapi **di-reset** dulu ke kondisi awal saat go-live (keputusan Q8b). Tanggal cutover ditentukan HR.
+
+**Target pemulihan (Q5b):**
+- **RTO 4 jam:** waktu maksimal aplikasi boleh tidak bisa dipakai sampai dipulihkan di VPS baru dari backup B2.
+- **RPO 24 jam:** backup berjalan sekali sehari, jadi data maksimal 1 hari bisa hilang.
+- Kalau TRF sudah ramai, ubah `OnCalendar` di `trf-backup.timer` menjadi tiap 6 jam (`*-*-* 00/6:00:00 UTC`).
+- Satu VPS diterima sebagai single point of failure.
+
+**Urutan pada hari go-live** (di VPS, dari `/opt/trf-dev/foundation`, dengan `FULL="sudo docker compose --env-file deploy/.env -f deploy/compose.yaml -f deploy/compose.auth.yaml -f deploy/compose.domain.yaml"`):
+1. Umumkan jendela maintenance. Pastikan rilis terakhir `main` sudah ter-deploy.
+2. Reset. Skrip ini membuat dump dan memverifikasinya lebih dulu, lalu membuat ulang database dari migrasi, mengosongkan dokumen, dan membuat pola roster resmi (D14) serta SUPER_ADMIN pertama:
+   ```bash
+   sudo BOOTSTRAP_ADMIN_EMAIL=<email admin> sh deploy/golive-reset.sh --confirm=$(date +%Y-%m-%d)
+   sudo cat deploy/secrets/superadmin-credentials.json
+   ```
+   Login sebagai `superadmin`, ganti password, lalu hapus file tersebut: `sudo rm deploy/secrets/superadmin-credentials.json`.
+3. Rotasi secret yang pernah dipakai saat pengembangan: `document_signing_key`, password runtime (`runtime_password` + `provision-runtime`), dan token Fonnte. Lalu `$FULL up -d`.
+4. HR/GA memasukkan data asli: department (reference master), lokasi, hotel, karyawan dan akun, serta roster. Password awal karyawan adalah tanggal lahir masing-masing (Q3b), wajib diganti saat login pertama, dan kedaluwarsa setelah 7 hari kalau belum dipakai.
+5. Di `deploy/.env`, set `WA_MODE=all` dan `PHONE_VERIFICATION=required` (Q6, lihat bagian Verifikasi nomor WhatsApp), lalu `$FULL up -d api`.
+6. Nyalakan backup: `sudo systemctl enable --now trf-backup.timer`. Jalankan backup pertama dan uji restore (`trf-restore-test`). Hapus snapshot dummy lama dari restic bila tidak diperlukan.
+7. Pasang heartbeat backup (`HEARTBEAT_URL`), lalu arahkan UptimeRobot ke `/api/health/ready`.
 ## Verifikasi nomor WhatsApp
 
 Keputusan Q6b: karyawan mengonfirmasi nomor WhatsApp-nya dengan kode 6 angka yang dikirim lewat WhatsApp, **saat login pertama** (setelah ganti password) dan **setiap kali nomor HP-nya diubah**. Selama belum terverifikasi, semua endpoint selain verifikasi menjawab 403 `PHONE_UNVERIFIED`, dan aplikasi mengarahkan karyawan ke `/verify-phone`.
@@ -228,8 +251,9 @@ roster/OS, dokumen, serta notifikasi dan verifikasi terhadap spesifikasi lama.
 Siapkan satu akun per role, termasuk `superadmin` dan `adm_hrmd_01`, dengan password
 sementara berbeda; kewajiban ganti password akun dummy ditunda selama pengujian.
 Siapkan fixture yang saling terhubung.
-Pengiriman WhatsApp uji wajib dibatasi di backend ke dua nomor yang disetujui
-pemilik; layanan pengiriman belum dikonfigurasi pada fondasi ini.
+Pengiriman WhatsApp diatur oleh `WA_MODE` di `deploy/.env`:
+- `allowlist` (default): hanya nomor di `WA_ALLOWLIST`, yang dipakai selama pengembangan dan UAT. Nomor lain dicatat `SKIPPED` di `notification_outbox`.
+- `all`: semua karyawan dengan nomor HP valid. Nyalakan hanya di production, setelah data karyawan asli masuk dan data dummy dikosongkan, lalu `$FULL up -d api`. Log API mencatat mode yang aktif saat start.
 
 Domain terbaru yang dikonfirmasi pemilik adalah `meong-mms.org`.
 Gateway TLS untuk uji WP1 memakai overlay berikut setelah build dan migrasi:
@@ -296,3 +320,7 @@ File di `deploy/firewall/` dan `deploy/maintenance/` dipasang manual di VPS. Scr
 - **Hanya trafik Cloudflare** (`trf-cloudflare-only`): port 80/443 hanya menerima rentang IP Cloudflare. Filter dipasang di chain `DOCKER-USER`, karena port yang dibuka Docker tidak melewati ufw. Unit systemd memasangnya ulang setiap boot. Akses langsung ke IP origin akan timeout. Perbarui daftar IP bila Cloudflare mengumumkan perubahan. Dengan filter ini header `CF-Connecting-IP` bisa dipercaya, dan batas login per IP benar-benar berlaku.
 - **Image untuk rollback** (`trf-image-prune`, cron 01:57 UTC): menyimpan 5 tag terakhir `trf-api` dan `trf-web`, lalu hanya membuang image dangling. Cron lama `docker image prune -af --filter until=24h` sudah dinonaktifkan, karena ikut menghapus image rilis sebelumnya.
 - **Log** (`journald-trf.conf` → `/etc/systemd/journald.conf.d/trf.conf`): kontainer menulis log ke journald (`LOG_DRIVER`, default `journald`), sehingga log tetap ada setelah rilis membuat ulang kontainer. Log disimpan 30 hari, maksimal 2 GB. Cara membaca: `sudo journalctl CONTAINER_NAME=trf-dev-api-1 --since today`.
+  - API menulis satu baris JSON per request: `requestId`, `method`, `route` (pola route, misalnya `/trfs/:id`, jadi token dan ID tidak tercatat), `status`, `ms`, `actor` (ID user), dan `error` (nama, kode Postgres, pesan) untuk request yang gagal. Health check yang sehat tidak dicatat.
+  - Setiap respons API membawa header `X-Request-Id`. Kalau pengguna melaporkan error, minta ID itu lalu cari: `sudo journalctl CONTAINER_NAME=trf-dev-api-1 --since today | grep <requestId>`.
+  - Error di browser dikirim ke `POST /api/client-errors` dan dicatat dengan `"source":"client"`: `sudo journalctl CONTAINER_NAME=trf-dev-api-1 --since today | grep '"source":"client"'`.
+  - Semua error server: `sudo journalctl CONTAINER_NAME=trf-dev-api-1 --since today | grep '"level":"error"'`.

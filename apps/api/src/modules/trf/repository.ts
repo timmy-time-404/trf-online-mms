@@ -15,10 +15,18 @@ const visibility = (sql: Connection, actor: Actor) => {
   }
   return sql`true`;
 };
-export const listRows = (sql: Connection, actor: Actor, status?: string) => sql<TrfRow[]>`
+/**
+ * `createdFrom` (WITA date) hides finished TRFs created before it. TRFs still in progress
+ * are always returned, whatever their age: the verify, approval and process queues and the
+ * menu badges are computed from this list.
+ */
+export const listRows = (sql: Connection, actor: Actor, status?: string, createdFrom?: string) => sql<TrfRow[]>`
   select t.*,t.start_date::text,t.end_date::text,to_jsonb(e) as employee
   from public.trfs t left join public.employees e on e.id=t.employee_id
-  where ${visibility(sql, actor)} ${status ? sql`and t.status=${status}` : sql``} order by t.created_at desc,t.id`;
+  where ${visibility(sql, actor)} ${status ? sql`and t.status=${status}` : sql``}
+  ${createdFrom ? sql`and (t.created_at >= (${createdFrom}::date)::timestamp at time zone 'Asia/Makassar'
+    or t.status not in ('GA_PROCESSED','REJECTED','CANCELLED'))` : sql``}
+  order by t.created_at desc,t.id`;
 export const findRow = async (sql: Connection, id: string, lock = false) => {
   const [row] = await sql<TrfRow[]>`select t.*,t.start_date::text,t.end_date::text,to_jsonb(e) as employee
     from public.trfs t left join public.employees e on e.id=t.employee_id where t.id=${id}

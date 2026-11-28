@@ -1,4 +1,5 @@
 import React from 'react';
+import PageErrorBoundary from '@/components/common/PageErrorBoundary';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import {
   Link,
@@ -1072,7 +1073,10 @@ const MainLayout: React.FC = () => {
 
         {/* Responsive page content */}
         <main className="min-w-0 overflow-x-hidden p-3 sm:p-4 lg:p-6">
-          <Outlet />
+          {/* Per-page boundary: a crashing page keeps the menu usable and resets on navigation. */}
+          <PageErrorBoundary inline key={location.pathname}>
+            <Outlet />
+          </PageErrorBoundary>
         </main>
       </div>
     </div>
