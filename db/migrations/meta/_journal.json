@@ -13,6 +13,7 @@
     { "idx": 8, "version": "7", "when": 1795392000008, "tag": "0008_actual_dates_not_future", "breakpoints": false },
     { "idx": 9, "version": "7", "when": 1795392000009, "tag": "0009_early_recall_os_overlap", "breakpoints": false },
     { "idx": 10, "version": "7", "when": 1795392000010, "tag": "0010_trf_number_sequence", "breakpoints": false },
-    { "idx": 11, "version": "7", "when": 1795392000011, "tag": "0011_data_integrity", "breakpoints": false }
+    { "idx": 11, "version": "7", "when": 1795392000011, "tag": "0011_data_integrity", "breakpoints": false },
+    { "idx": 12, "version": "7", "when": 1795392000012, "tag": "0012_lead_time_report", "breakpoints": false }
   ]
 }

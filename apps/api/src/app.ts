@@ -16,6 +16,7 @@ import { createManpowerDashboardRoutes } from './modules/manpower-dashboard/rout
 import { createEarlyRecallRoutes } from './modules/early-recall-workflow/routes.ts';
 import { createDocumentRoutes, createPublicDocumentRoutes } from './modules/documents/routes.ts';
 import type { FileStorage } from './modules/documents/storage.ts';
+import { createReportRoutes } from './modules/reports/routes.ts';
 
 /** Optional services; document routes are mounted only when storage is configured. */
 export interface AppServices { storage?: FileStorage; documentSigningKey?: string }
@@ -57,6 +58,7 @@ export const createApp = (database?: ReturnType<typeof openDatabase>, origin?: s
     app.route('/locations', createLocationsRoutes(database, origin));
     app.route('/notifications', createNotificationsRoutes(database, origin));
     app.route('/dashboard', createDashboardRoutes(database, origin));
+    app.route('/reports', createReportRoutes(database, origin));
     if (services.storage) app.route('/trf-documents', createDocumentRoutes(database, origin, services.storage));
     if (services.storage && services.documentSigningKey)
       app.route('/public/documents', createPublicDocumentRoutes(database, services.storage, services.documentSigningKey));

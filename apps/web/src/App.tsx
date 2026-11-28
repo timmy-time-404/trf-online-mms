@@ -47,6 +47,7 @@ const ProcessPage = lazy(() => import('@/features/process/ProcessPage'));
 const SuperAdminPage = lazy(() => import('@/features/super-admin/SuperAdminPage'));
 const VerifyPage = lazy(() => import('@/features/verify/VerifyPage'));
 const NotFoundPage = lazy(() => import('@/features/not-found/NotFoundPage'));
+const ReportsPage = lazy(() => import('@/features/reports/ReportsPage'));
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -530,25 +531,8 @@ const App: React.FC = () => {
           <Route
             path="/reports"
             element={
-              <ProtectedRoute
-                allowedRoles={[
-                  'ADMIN_DEPT',
-                  'HOD',
-                  'HR',
-                  'PM',
-                  'GA',
-                  'SUPER_ADMIN',
-                ]}
-              >
-                <div className="p-8 text-center">
-                  <h2 className="text-xl font-semibold">
-                    Reports &amp; Analytics
-                  </h2>
-
-                  <p className="mt-2 text-gray-500">
-                    Coming soon...
-                  </p>
-                </div>
+              <ProtectedRoute allowedRoles={['HR', 'PM', 'SUPER_ADMIN']}>
+                <ReportsPage />
               </ProtectedRoute>
             }
           />

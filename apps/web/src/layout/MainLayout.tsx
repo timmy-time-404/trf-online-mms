@@ -26,6 +26,7 @@ import {
   UserPlus,
   Users,
   X,
+  BarChart3,
 } from 'lucide-react';
 
 import NotificationBell from '@/components/common/NotificationBell';
@@ -161,7 +162,12 @@ const NAVIGATION_ITEMS: NavigationItem[] = [
     icon: Building2,
     roles: ['GA', 'SUPER_ADMIN'],
   },
-  // Reports is hidden until it has real content; TRF list already exports to Excel.
+  {
+    path: '/reports',
+    label: 'Laporan Lead Time',
+    icon: BarChart3,
+    roles: ['HR', 'PM', 'SUPER_ADMIN'],
+  },
   {
     path: '/admin/users',
     label: 'User Management',

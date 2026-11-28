@@ -121,6 +121,14 @@ try {
   // Database M4: the runtime role cannot delete a submitted TRF, even bypassing the API.
   await assert.rejects(runtime`delete from public.trfs where id=${created.id}`, /Hanya draft TRF/);
   checks++;
+  // Q1/Q2: lead time report reads status_history and is limited to HR, PM and SUPER_ADMIN.
+  const report = async (role: string, query = '') => app.request('/reports/lead-time' + query, { headers: { Cookie: cookies.get(role)! } });
+  for (const role of ['EMPLOYEE', 'ADMIN_DEPT', 'HOD', 'GA']) await expectStatus(report(role), 403);
+  const leadTimes = await (await expectStatus(report('HR'), 200)).json() as { items: { id: string; outcome: string; stages: Record<string, number> }[] };
+  const mine = leadTimes.items.find((item) => item.id === created.id);
+  assert.equal(mine?.outcome, 'OPEN', 'a submitted TRF is still open');
+  assert.equal(typeof mine?.stages.ADMIN_DEPT, 'number');
+  await expectStatus(report('PM', '?from=2026-12-31&to=2026-01-01'), 400);
   // Backend M6: readiness reports that the API can reach PostgreSQL.
   await expectStatus(Promise.resolve(app.request('/health/ready')), 200);
   for (const invalid of [
