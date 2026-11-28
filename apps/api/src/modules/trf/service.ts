@@ -14,9 +14,9 @@ function parse<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
   return result.data;
 }
 export const createTRFService = (db: ReturnType<typeof openDatabase>) => ({
-  list: async (actor: Actor) => {
+  list: async (actor: Actor, createdFrom?: string) => {
     const users = actor.role==='SUPER_ADMIN' ? await activeApprovers(db) : [];
-    return (await repo.listRows(db, actor)).map((row) => ({...repo.trfDTO(row),
+    return (await repo.listRows(db, actor, undefined, createdFrom)).map((row) => ({...repo.trfDTO(row),
       ...(actor.role==='SUPER_ADMIN' ? { blockedBy: missingApprover(row.status,users,row.department) } : {}) }));
   },
   context: async (actor: Actor) => ({ employees: (await repo.formEmployees(db, actor)).map(repo.employeeDTO) }),

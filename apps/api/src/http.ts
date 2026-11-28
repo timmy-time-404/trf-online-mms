@@ -31,7 +31,6 @@ export function protectedRoutes(db: Database, origin: string, roles?: UserRole[]
     const code = 'code' in error ? error.code : undefined;
     if (code === '23505') return c.json({ message: 'Data sudah digunakan.' }, 409);
     if (code === '23503') return c.json({ message: 'Data tertaut tidak ditemukan atau masih digunakan.' }, 409);
-    console.error('API request failed.', error.name);
     return c.json({ message: 'Permintaan gagal. Silakan coba kembali.' }, 500);
   });
   return app;

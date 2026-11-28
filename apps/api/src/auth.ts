@@ -129,7 +129,6 @@ export const createAuthRoutes = (db: Database, origin: string) => {
     return c.json({ success: true });
   });
   routes.onError((_error, c) => {
-    console.error('Authentication request failed.');
     return c.json({ message: 'Layanan login sedang bermasalah.' }, 500);
   });
   return routes;
