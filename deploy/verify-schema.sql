@@ -15,7 +15,7 @@ BEGIN
     'Unexpected sequence count';
   ASSERT (SELECT count(*) FROM pg_indexes WHERE schemaname = 'public') = 109, -- +9 in 0011, +2 in 0014
     'Unexpected index count';
-  ASSERT (SELECT count(*) FROM pg_constraint WHERE connamespace = 'public'::regnamespace) = 178, -- +3 in 0006/0007, +6 in 0011, +2 in 0014
+  ASSERT (SELECT count(*) FROM pg_constraint WHERE connamespace = 'public'::regnamespace) = 177, -- +3 in 0006/0007, +6 in 0011, +2 in 0014, -1 users_email_key in 0015
     'Unexpected constraint count';
   ASSERT (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace) = 51, -- +3 in 0006, +1 in 0011, +1 in 0013
     'Unexpected routine count';
