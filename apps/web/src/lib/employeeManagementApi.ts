@@ -39,6 +39,7 @@ export interface EmployeeManagementRecord {
   section: string;
   job_title: string;
   join_date: string | null;
+  birth_date: string | null;
   point_of_hire: string;
   employee_is_active: boolean;
 
@@ -120,6 +121,8 @@ export interface EmployeeManagementProfileInput {
   section?: string;
   jobTitle: string;
   joinDate: string;
+  /** Q3b: the first password is this date as DDMMYYYY. */
+  birthDate: string;
   pointOfHire?: string;
 
   rosterCode: string;

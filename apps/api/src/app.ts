@@ -16,6 +16,10 @@ import { createManpowerDashboardRoutes } from './modules/manpower-dashboard/rout
 import { createEarlyRecallRoutes } from './modules/early-recall-workflow/routes.ts';
 import { createDocumentRoutes, createPublicDocumentRoutes } from './modules/documents/routes.ts';
 import type { FileStorage } from './modules/documents/storage.ts';
+import { createPhoneVerificationRoutes } from './modules/phone-verification/routes.ts';
+import { createReportRoutes } from './modules/reports/routes.ts';
+import { requestLog } from './logging.ts';
+import { createClientErrorRoutes } from './clientErrors.ts';
 
 /** Optional services; document routes are mounted only when storage is configured. */
 export interface AppServices { storage?: FileStorage; documentSigningKey?: string }
@@ -26,12 +30,31 @@ export interface AppServices { storage?: FileStorage; documentSigningKey?: strin
  */
 export const createApp = (database?: ReturnType<typeof openDatabase>, origin?: string, services: AppServices = {}) => {
   const app = new Hono();
+  app.use('*', requestLog);
+  // Last resort for routes without their own handler; the access log records the error.
+  app.onError((_error, c) => c.json({ message: 'Permintaan gagal. Silakan coba kembali.' }, 500));
 
   app.get('/health', (c) => c.json({ status: 'ok' }));
+  if (origin) app.route('/client-errors', createClientErrorRoutes(origin));
+  // Readiness: the API can reach PostgreSQL. `/health` stays a cheap liveness probe for the container.
+  if (database) app.get('/health/ready', async (c) => {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([database`select 1`, new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('timeout')), 2000);
+      })]);
+      return c.json({ status: 'ok' });
+    } catch {
+      return c.json({ status: 'unavailable' }, 503);
+    } finally {
+      clearTimeout(timer);
+    }
+  });
   if (database && origin) app.route('/auth', createAuthRoutes(database, origin));
   if (database && origin) app.route('/trfs', createTRFRoutes(database, origin));
   if (database && origin) {
     app.route('/auth/change-password', createChangePasswordRoutes(database, origin));
+    app.route('/auth/phone-verification', createPhoneVerificationRoutes(database, origin));
     app.route('/employee-management', createEmployeeManagementRoutes(database, origin));
     app.route('/roster-operations', createRosterOperationsRoutes(database, origin));
     app.route('/manpower-dashboard', createManpowerDashboardRoutes(database, origin));
@@ -43,6 +66,7 @@ export const createApp = (database?: ReturnType<typeof openDatabase>, origin?: s
     app.route('/locations', createLocationsRoutes(database, origin));
     app.route('/notifications', createNotificationsRoutes(database, origin));
     app.route('/dashboard', createDashboardRoutes(database, origin));
+    app.route('/reports', createReportRoutes(database, origin));
     if (services.storage) app.route('/trf-documents', createDocumentRoutes(database, origin, services.storage));
     if (services.storage && services.documentSigningKey)
       app.route('/public/documents', createPublicDocumentRoutes(database, services.storage, services.documentSigningKey));

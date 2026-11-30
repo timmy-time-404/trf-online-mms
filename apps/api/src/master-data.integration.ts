@@ -104,12 +104,21 @@ try {
   const listed = await (await expectStatus(request('SUPER_ADMIN', '/users'), 200)).text();
   assert.ok(!listed.includes('temporaryPassword') && !listed.includes(managed.temporaryPassword));
   await expectStatus(request('SUPER_ADMIN', '/users', 'POST', body), 409);
+  // 0015: one email may serve several accounts; only the username must be unique.
+  const sharedEmail = await (await expectStatus(request('SUPER_ADMIN', '/users', 'POST', { ...body, username: randomUUID() }), 201)).json() as typeof managed;
+  users.push(sharedEmail.user.id);
   await expectStatus(request('SUPER_ADMIN', '/users', 'POST', { ...body, username: randomUUID(), email: 'invalid' }), 400);
   await expectStatus(request('SUPER_ADMIN', '/users/' + second.user.id, 'PUT', { password_hash: 'injected' }), 400);
   await expectStatus(request('SUPER_ADMIN', '/users/not-an-id', 'DELETE'), 400);
   await expectStatus(request('GA', '/hotels', 'POST', { name: ' ', totalRooms: -1 }), 400);
   await expectStatus(request('HR', '/employees/' + owner, 'PUT', { user_id: managed.user.id }), 400);
   await expectStatus(request('SUPER_ADMIN', '/users/' + randomUUID(), 'DELETE'), 404);
+  // Backend M3: every user change is audited in the same transaction, without secrets.
+  const audit = await admin`select action,actor_user_id,before_data,after_data from public.admin_audit
+    where entity='USER' and entity_id=${second.user.id} order by created_at`;
+  assert.deepEqual([...new Set(audit.map((row) => row.action))].sort(), ['CREATE', 'DEACTIVATE', 'ENABLE', 'UPDATE']);
+  assert.ok(audit.every((row) => !JSON.stringify(row).includes('password_hash')), 'audit never stores the password hash');
+  assert.ok(audit.some((row) => row.action === 'UPDATE' && row.after_data?.department === 'Updated'));
   const [foreign] = await admin`insert into public.notifications(user_id,title,message) values (${roleUsers.get('GA')!},'Private','Other user') returning id`;
   await expectStatus(request('EMPLOYEE', '/notifications/' + foreign!.id + '/read', 'POST'), 404);
   await expectStatus(request('SUPER_ADMIN', '/notifications/' + foreign!.id + '/read', 'POST'), 404);

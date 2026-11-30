@@ -6,6 +6,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import TRFDetailView from './components/TRFDetailView';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useTRFStore } from '@/store';
+import type { TRF } from '@/types';
 import { toast } from 'sonner';
 import ExportTRFButton from '@/features/trf/components/ExportTRFButton';
 
@@ -27,13 +28,25 @@ const TRFDetailPage: React.FC = () => {
     fetchAllData();
   }, [fetchAllData]);
 
-  const trf = id ? getTRFById(id) : undefined;  
-  
+  // The store holds recent TRFs only (Q4). An older one, e.g. opened from a notification,
+  // is read from the server; null means the server does not know it or hides it.
+  const [fetched, setFetched] = useState<TRF | null | undefined>(undefined);
+  useEffect(() => {
+    if (!id) return;
+    let current = true;
+    apiRequest<TRF>('/trfs/' + encodeURIComponent(id))
+      .then((item) => { if (current) setFetched(item); })
+      .catch(() => { if (current) setFetched(null); });
+    return () => { current = false; };
+  }, [id]);
+
+  const trf = (id ? getTRFById(id) : undefined) ?? fetched ?? undefined;
+
   if (!trf) {
     return (
       <div className="text-center py-12">
-        <h2 className="text-xl font-semibold text-gray-900">Loading TRF...</h2>
-        <p className="text-gray-500 mt-2">Fetching latest data....</p>
+        <h2 className="text-xl font-semibold text-gray-900">{fetched === null ? 'TRF tidak ditemukan' : 'Memuat TRF...'}</h2>
+        <p className="text-gray-500 mt-2">{fetched === null ? 'TRF ini tidak ada atau Anda tidak berhak melihatnya.' : 'Mengambil data terbaru...'}</p>
         <button
           onClick={() => navigate('/trf')}
           className="mt-4 text-blue-600 hover:text-blue-700"
@@ -122,10 +135,10 @@ const TRFDetailPage: React.FC = () => {
       <ConfirmDialog
         open={deleteDialogOpen}
         onOpenChange={setDeleteDialogOpen}
-        title="Delete TRF"
-        description={`Are you sure you want to delete ${trf.trfNumber}? This action cannot be undone.`}
+        title="Hapus TRF"
+        description={`Hapus ${trf.trfNumber}? Tindakan ini tidak dapat dibatalkan.`}
         onConfirm={confirmDelete}
-        confirmText="Delete"
+        confirmText="Hapus"
         cancelText="Cancel"
         variant="danger"
         loading={isDeleting}

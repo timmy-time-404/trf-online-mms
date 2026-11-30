@@ -14,9 +14,9 @@ export function applicationSqlError(error: unknown) {
   return new HTTPException(error.code==='55000' ? 409 : 400,{message:error.message});
 }
 export function protectedRoutes(db: Database, origin: string, roles?: UserRole[], maxBodyBytes = 64 * 1024,
-  allowTemporaryPassword = false) {
+  allowTemporaryPassword = false, allowUnverifiedPhone = false) {
   const app = new Hono<AuthEnv>();
-  app.use('*', requireSession(db, { allowTemporaryPassword }));
+  app.use('*', requireSession(db, { allowTemporaryPassword, allowUnverifiedPhone }));
   if (roles) app.use('*', requireRole(...roles));
   app.use('*', async (c, next) => {
     if (!['GET', 'HEAD'].includes(c.req.method) && c.req.header('Origin') !== origin)
@@ -31,7 +31,6 @@ export function protectedRoutes(db: Database, origin: string, roles?: UserRole[]
     const code = 'code' in error ? error.code : undefined;
     if (code === '23505') return c.json({ message: 'Data sudah digunakan.' }, 409);
     if (code === '23503') return c.json({ message: 'Data tertaut tidak ditemukan atau masih digunakan.' }, 409);
-    console.error('API request failed.', error.name);
     return c.json({ message: 'Permintaan gagal. Silakan coba kembali.' }, 500);
   });
   return app;

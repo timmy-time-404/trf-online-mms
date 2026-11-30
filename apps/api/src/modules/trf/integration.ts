@@ -91,6 +91,21 @@ try {
   assert.deepEqual(await (await expectStatus(request('HOD', ''), 200)).json(), []);
   await admin`update public.users set department=' HRMD ' where id=${userIds.get('HOD')!}`;
   await expectStatus(request('EMPLOYEE', '/context'), 200);
+  // Q4: finished TRFs older than 12 months are hidden by default; ones still in progress never are.
+  const oldDone = randomUUID(), oldOpen = randomUUID();
+  for (const [id, status] of [[oldDone, 'GA_PROCESSED'], [oldOpen, 'SUBMITTED']] as const) {
+    await admin`insert into public.trfs(id,trf_number,employee_id,department,travel_purpose,start_date,end_date,purpose_remarks,status,created_at)
+      select ${id},${'WP1-' + id},id,department,'TRAINING','2024-12-01','2024-12-02','Training',${status},now()-interval '2 years'
+      from public.employees where id=${employeeA}`;
+    createdTRFs.push(id);
+  }
+  const listIds = async (query: string) => ((await (await expectStatus(request('HR', query), 200)).json()) as { id: string }[]).map((r) => r.id);
+  const recent = await listIds('');
+  assert.ok(!recent.includes(oldDone) && recent.includes(oldOpen), 'default hides old finished TRFs only');
+  const everything = await listIds('?from=all');
+  assert.ok(everything.includes(oldDone) && everything.includes(oldOpen), 'from=all returns every TRF');
+  assert.ok((await listIds('?from=2020-01-01')).includes(oldDone), 'an explicit date reaches further back');
+  await expectStatus(request('HR', '?from=yesterday'), 400);
   await expectStatus(request('HOD', '/not-an-id'), 400);
   // D8: preserve the legacy fixture dates with a late submission reason.
   const input = { lateSubmissionReason: 'Integration fixture', employeeId: employeeA, department: 'spoofed', travelPurpose: 'TRAINING', startDate: '2026-12-01', endDate: '2026-12-02', purposeRemarks: 'Training', travelArrangements: [] };
@@ -104,6 +119,33 @@ try {
   const superCreated = await (await expectStatus(request('SUPER_ADMIN', '', 'POST', { ...input, employeeId: employeeC }), 201)).json() as { id: string };
   createdTRFs.push(superCreated.id);
   await expectStatus(request('EMPLOYEE', '', 'POST', { ...input, employeeId: employeeC }), 403);
+  // Database M5: the same Idempotency-Key creates one TRF, even for two concurrent submits.
+  const keyed = async (key: string) => app.request('/trfs', { method: 'POST', body: JSON.stringify(input),
+    headers: { Origin: origin, 'Content-Type': 'application/json', Cookie: cookies.get('EMPLOYEE')!, 'If-Match': '"0"', 'Idempotency-Key': key } });
+  const key = randomUUID();
+  const pair = await Promise.all([keyed(key), keyed(key)]);
+  assert.deepEqual(pair.map((r) => r.status).sort(), [200, 201], 'one create, one replay');
+  const [one, two] = await Promise.all(pair.map((r) => r.json() as Promise<{ id: string }>));
+  assert.equal(one!.id, two!.id, 'replay returns the same TRF');
+  createdTRFs.push(one!.id);
+  const [keyedCount] = await admin`select count(*)::int as total from public.trfs where idempotency_key=${key}`;
+  assert.equal(keyedCount?.total, 1);
+  await expectStatus(keyed(key), 200);
+  await expectStatus(keyed('not-a-uuid'), 400);
+  checks += 2;
+  // Database M4: the runtime role cannot delete a submitted TRF, even bypassing the API.
+  await assert.rejects(runtime`delete from public.trfs where id=${created.id}`, /Hanya draft TRF/);
+  checks++;
+  // Q1/Q2: lead time report reads status_history and is limited to HR, PM and SUPER_ADMIN.
+  const report = async (role: string, query = '') => app.request('/reports/lead-time' + query, { headers: { Cookie: cookies.get(role)! } });
+  for (const role of ['EMPLOYEE', 'ADMIN_DEPT', 'HOD', 'GA']) await expectStatus(report(role), 403);
+  const leadTimes = await (await expectStatus(report('HR'), 200)).json() as { items: { id: string; outcome: string; stages: Record<string, number> }[] };
+  const mine = leadTimes.items.find((item) => item.id === created.id);
+  assert.equal(mine?.outcome, 'OPEN', 'a submitted TRF is still open');
+  assert.equal(typeof mine?.stages.ADMIN_DEPT, 'number');
+  await expectStatus(report('PM', '?from=2026-12-31&to=2026-01-01'), 400);
+  // Backend M6: readiness reports that the API can reach PostgreSQL.
+  await expectStatus(Promise.resolve(app.request('/health/ready')), 200);
   for (const invalid of [
     { purposeRemarks: ' ' }, { startDate: '2026-02-30' }, { endDate: '2026-11-30' },
     { travelPurpose: '["UNKNOWN"]' }, { purposeEntries: [] }, { status: 'PM_APPROVED' },

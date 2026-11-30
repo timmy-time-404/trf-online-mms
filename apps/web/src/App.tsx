@@ -12,6 +12,7 @@ import {
 } from 'react-router-dom';
 
 import { Toaster } from '@/components/ui/sonner';
+import { toast } from 'sonner';
 import PageErrorBoundary from '@/components/common/PageErrorBoundary';
 import {
   APP_SESSION_INVALID_EVENT,
@@ -26,6 +27,7 @@ const MainLayout = lazy(() => import('@/layout/MainLayout'));
 // Pages
 import LoginPage from '@/features/auth/LoginPage';
 const ChangePasswordPage = lazy(() => import('@/features/auth/ChangePasswordPage'));
+const VerifyPhonePage = lazy(() => import('@/features/auth/VerifyPhonePage'));
 const DashboardPage = lazy(() => import('@/features/dashboard/DashboardPage'));
 const ManpowerDashboardPage = lazy(() => import('@/features/manpower-dashboard/ManpowerDashboardPage'));
 const TRFDetailPage = lazy(() => import('@/features/trf/TRFDetailPage'));
@@ -47,6 +49,7 @@ const ProcessPage = lazy(() => import('@/features/process/ProcessPage'));
 const SuperAdminPage = lazy(() => import('@/features/super-admin/SuperAdminPage'));
 const VerifyPage = lazy(() => import('@/features/verify/VerifyPage'));
 const NotFoundPage = lazy(() => import('@/features/not-found/NotFoundPage'));
+const ReportsPage = lazy(() => import('@/features/reports/ReportsPage'));
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -99,6 +102,8 @@ const ProtectedRoute: React.FC<
       <Navigate
         to="/login"
         replace
+        // Return here after login, so a page left open past the session timeout is not lost.
+        state={{ from: location.pathname }}
       />
     );
   }
@@ -118,6 +123,21 @@ const ProtectedRoute: React.FC<
         replace
       />
     );
+  }
+
+  // Q6b: after the password, the WhatsApp number must be confirmed before anything else.
+  if (
+    !currentUser.mustChangePassword &&
+    currentUser.phoneVerificationRequired &&
+    location.pathname !== '/verify-phone'
+  ) {
+    return <Navigate to="/verify-phone" replace />;
+  }
+  if (
+    !currentUser.phoneVerificationRequired &&
+    location.pathname === '/verify-phone'
+  ) {
+    return <Navigate to="/" replace />;
   }
 
   /*
@@ -259,10 +279,15 @@ const App: React.FC = () => {
       return;
     }
 
+    // Each load runs even if another fails, so one broken endpoint does not leave every list empty.
+    // Kept in order: fetchTRFs must run after fetchEmployees, it merges TRF owners into `employees`.
     const loadData = async () => {
-      await fetchReferenceMaster();
-      await fetchEmployees();
-      await fetchTRFs();
+      let failed = false;
+      for (const load of [fetchReferenceMaster, fetchEmployees, fetchTRFs])
+        await load().catch(() => { failed = true; });
+      if (failed)
+        toast.error('Sebagian data gagal dimuat.', { id: 'initial-load', duration: Infinity,
+          action: { label: 'Coba lagi', onClick: () => void loadData() } });
     };
 
     void loadData();
@@ -291,6 +316,16 @@ const App: React.FC = () => {
             element={<LoginPage />}
           />
         </Route>
+
+        {/* Q6b: WhatsApp number verification, also without the sidebar */}
+        <Route
+          path="/verify-phone"
+          element={
+            <ProtectedRoute>
+              <VerifyPhonePage />
+            </ProtectedRoute>
+          }
+        />
 
         {/* FORCE CHANGE PASSWORD — tanpa sidebar */}
         <Route
@@ -530,25 +565,8 @@ const App: React.FC = () => {
           <Route
             path="/reports"
             element={
-              <ProtectedRoute
-                allowedRoles={[
-                  'ADMIN_DEPT',
-                  'HOD',
-                  'HR',
-                  'PM',
-                  'GA',
-                  'SUPER_ADMIN',
-                ]}
-              >
-                <div className="p-8 text-center">
-                  <h2 className="text-xl font-semibold">
-                    Reports &amp; Analytics
-                  </h2>
-
-                  <p className="mt-2 text-gray-500">
-                    Coming soon...
-                  </p>
-                </div>
+              <ProtectedRoute allowedRoles={['HR', 'PM', 'SUPER_ADMIN']}>
+                <ReportsPage />
               </ProtectedRoute>
             }
           />

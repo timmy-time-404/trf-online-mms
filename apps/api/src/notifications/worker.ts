@@ -20,9 +20,12 @@ export const fonnteSender = (token: string): SendWhatsApp => async (target, mess
 
 export interface WorkerOptions {
   send: SendWhatsApp;
-  /** Normalized numbers allowed to receive messages; empty set blocks everyone. */
-  allowlist: Set<string>;
-  documentLink: (trfId: string, key: string) => string;
+  /**
+   * `'all'` (production, `WA_MODE=all`): every valid number. Otherwise only these
+   * normalized numbers; an empty set blocks everyone, which is the safe default.
+   */
+  allowlist: Set<string> | 'all';
+  documentLink: (trfId: string, key: string, path: string) => string;
   batchSize?: number;
   maxAttempts?: number;
 }
@@ -48,7 +51,7 @@ export async function deliverDue(db: Database, options: WorkerOptions) {
   for (const row of rows) {
     const target = normalizeIndonesianPhone(row.recipient_phone);
     const skip = !target ? 'Nomor HP tidak tersedia atau tidak valid.'
-      : !allowlist.has(target) ? 'Nomor di luar allowlist pengembangan.' : null;
+      : allowlist !== 'all' && !allowlist.has(target) ? 'Nomor di luar allowlist pengembangan.' : null;
     if (skip) {
       await db`update public.notification_outbox set status='SKIPPED', last_error=${skip} where id=${row.id}`;
       summary.skipped++;

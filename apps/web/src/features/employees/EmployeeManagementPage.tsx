@@ -72,6 +72,7 @@ interface EmployeeFormState {
   section: string;
   jobTitle: string;
   joinDate: string;
+  birthDate: string;
   pointOfHire: string;
 
   rosterCode: string;
@@ -114,6 +115,7 @@ const EMPTY_FORM: EmployeeFormState = {
   section: '',
   jobTitle: '',
   joinDate: '',
+  birthDate: '',
   pointOfHire: '',
 
   rosterCode: '',
@@ -177,6 +179,8 @@ const createFormForRecord = (
     record.job_title ?? '',
   joinDate:
     record.join_date ?? '',
+  birthDate:
+    record.birth_date ?? '',
   pointOfHire:
     record.point_of_hire ?? '',
 
@@ -475,6 +479,10 @@ React.FC = () => {
       return 'Date of Hire wajib diisi.';
     }
 
+    if (!form.birthDate) {
+      return 'Tanggal lahir wajib diisi (dipakai sebagai password awal).';
+    }
+
     if (
       !form.rosterCode
     ) {
@@ -547,6 +555,8 @@ React.FC = () => {
             .jobTitle.trim(),
         joinDate:
           formDialog.form.joinDate,
+        birthDate:
+          formDialog.form.birthDate,
         pointOfHire:
           formDialog.form
             .pointOfHire.trim(),
@@ -707,7 +717,7 @@ React.FC = () => {
           }
 
           toast.success(
-            'Temporary password baru berhasil dibuat.',
+            'Password direset ke tanggal lahir (DDMMYYYY).',
           );
         }
 
@@ -1431,6 +1441,28 @@ React.FC = () => {
                   </div>
 
                   <div className="space-y-2">
+                    <Label htmlFor="employee-birth-date">
+                      Tanggal Lahir *
+                    </Label>
+
+                    <Input
+                      id="employee-birth-date"
+                      type="date"
+                      value={formDialog.form.birthDate}
+                      max={new Date().toISOString().slice(0, 10)}
+                      onChange={event =>
+                        updateForm(
+                          'birthDate',
+                          event.target.value,
+                        )
+                      }
+                    />
+                    <p className="text-xs text-gray-500">
+                      Password awal = tanggal lahir (DDMMYYYY).
+                    </p>
+                  </div>
+
+                  <div className="space-y-2">
                     <Label htmlFor="employee-department">
                       Department *
                     </Label>
@@ -1703,11 +1735,12 @@ React.FC = () => {
                       <p className="mt-1 text-sm text-amber-800">
                         Username sama
                         dengan Employee ID.
-                        Temporary password
-                        acak ditampilkan
-                        satu kali dan wajib
-                        diganti saat login
-                        pertama.
+                        Password awal adalah
+                        tanggal lahir (DDMMYYYY),
+                        wajib diganti saat login
+                        pertama, dan tidak berlaku
+                        lagi bila 7 hari tidak
+                        dipakai.
                       </p>
                     </div>
                   </div>
@@ -1895,6 +1928,8 @@ React.FC = () => {
                     type="button"
                     variant="outline"
                     size="icon"
+                    aria-label="Salin username"
+                    title="Salin username"
                     onClick={() =>
                       void copyCredential(
                         credentials.username,
@@ -1926,6 +1961,8 @@ React.FC = () => {
                     type="button"
                     variant="outline"
                     size="icon"
+                    aria-label="Salin password sementara"
+                    title="Salin password sementara"
                     onClick={() =>
                       void copyCredential(
                         credentials

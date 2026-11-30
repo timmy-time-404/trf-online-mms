@@ -92,16 +92,23 @@ try {
   await check(request(null,'/auth/change-password',{currentPassword:password,newPassword:'Changed123!'}),401);
   const site = (await admin`select id from public.locations where code='WP4-SITE'`)[0]!;
   const profile = { employeeName:'Onboarded Employee',employeeType:'EMPLOYEE',email:'onboarded@example.invalid',phone:'082398454988',
-    department:'HRMD',jobTitle:'Engineer',joinDate:'2026-01-01',rosterCode:'8:2',siteLocationId:site.id,plannedD1:'2026-10-01' };
+    department:'HRMD',jobTitle:'Engineer',joinDate:'2026-01-01',birthDate:'1995-08-17',rosterCode:'8:2',siteLocationId:site.id,plannedD1:'2026-10-01' };
   const operationKey = randomUUID();
   const onboard = await invoke('HR','/employee-management',{action:'create',...profile,employeeCode:'1234567',operationKey});
   const credentials = onboard.credentials as { username: string; temporaryPassword: string; shownOnce: boolean };
   assert.equal(credentials.shownOnce,true);
+  // Q3b: the first password is the birth date as DDMMYYYY, and the birth date is stored.
+  assert.equal(credentials.temporaryPassword,'17081995');
+  const withoutBirthDate: Partial<typeof profile> = { ...profile }; delete withoutBirthDate.birthDate;
+  await invoke('HR','/employee-management',{action:'create',...withoutBirthDate,email:'no-birth@example.invalid',employeeCode:'1111111',operationKey:randomUUID()},400);
   const result = onboard.result as { employee: { id: string }; user: { id: string }; site_cycle: { id: string } };
+  assert.equal((await admin`select birth_date::text as d from public.employees where id=${result.employee.id}`)[0]?.d,'1995-08-17');
   const [account] = await admin`select password_hash,must_change_password from public.users where id=${result.user.id}`;
   assert.ok(account?.must_change_password); assert.ok(account?.password_hash.startsWith('$argon2id$'));
   assert.ok(await verify(account!.password_hash,credentials.temporaryPassword));
   const adminOnboard = await invoke('SUPER_ADMIN','/employee-management',{action:'create',...profile,email:'admin-onboarded@example.invalid',employeeCode:'7654321',operationKey:randomUUID()});
+  // 0015: onboarding accepts an email another employee already uses.
+  await invoke('HR','/employee-management',{action:'create',...profile,employeeCode:'2222222',operationKey:randomUUID()});
   const adminEmployee = (adminOnboard.result as typeof result).employee.id;
   await invoke('HR','/employee-management',{action:'update',...profile,email:'admin-onboarded@example.invalid',employeeId:adminEmployee,operationKey:randomUUID()});
   for(const isActive of [false,true]) await invoke('SUPER_ADMIN','/employee-management',{action:'set_active',employeeId:adminEmployee,isActive,operationKey:randomUUID(),remarks:'Admin activation test'});
@@ -113,7 +120,7 @@ try {
   const reset2 = await invoke('SUPER_ADMIN','/employee-management',{...resetBody,operationKey:randomUUID()});
   const firstPassword = (reset.credentials as typeof credentials).temporaryPassword;
   const nextPassword = (reset2.credentials as typeof credentials).temporaryPassword;
-  assert.notEqual(firstPassword,nextPassword); assert.notEqual(nextPassword,'1234567');
+  assert.equal(firstPassword,'17081995'); assert.equal(nextPassword,'17081995');
   assert.ok(await verify((await admin`select password_hash from public.users where id=${result.user.id}`)[0]!.password_hash,nextPassword));
   const login = (username: string, secret: string) => app.request('/auth/login',{ method:'POST',headers:{ Origin:origin,'Content-Type':'application/json' },body:JSON.stringify({username,password:secret}) });
   const loggedIn = await check(login('1234567',nextPassword),200);
@@ -122,6 +129,39 @@ try {
   // The temporary password is enforced by the session itself, not only by selected modules.
   await check(app.request('/trfs',{headers:{Cookie:loginCookie}}),403);
   await check(app.request('/auth/me',{headers:{Cookie:loginCookie}}),200);
+  // Q3b: an unused temporary password expires after 7 days; an HR reset issues a fresh one.
+  await admin`update public.users set temporary_password_set_at=now()-interval '8 days' where id=${result.user.id}`;
+  const expired = await check(login('1234567',nextPassword),403);
+  assert.match(((await expired.json()) as { message: string }).message, /tidak dipakai selama 7 hari/);
+  // Q6b: with PHONE_VERIFICATION=required an employee confirms the WhatsApp number before anything else.
+  await admin`update public.users set must_change_password=false where id=${result.user.id}`;
+  process.env.PHONE_VERIFICATION = 'required';
+  try {
+    const otpLogin = await check(login('1234567',nextPassword),200);
+    const otpUser = (await otpLogin.json() as { user: { phoneVerificationRequired: boolean; phoneToVerify?: string } }).user;
+    assert.equal(otpUser.phoneVerificationRequired,true); assert.equal(otpUser.phoneToVerify,'6282****988');
+    const otpCookie = otpLogin.headers.get('Set-Cookie')!.split(';')[0]!;
+    const asOwner = (path: string, body?: unknown) => app.request(path,{ method: body === undefined ? 'GET' : 'POST',
+      headers:{ Origin:origin,'Content-Type':'application/json',Cookie:otpCookie }, body: body === undefined ? undefined : JSON.stringify(body) });
+    await check(asOwner('/trfs'),403);
+    await check(asOwner('/auth/phone-verification/send',{}),200);
+    await check(asOwner('/auth/phone-verification/send',{}),429);
+    const [sent] = await admin`select payload->>'code' as code,recipient_phone from public.notification_outbox
+      where template_key='PHONE_VERIFICATION' order by created_at desc limit 1`;
+    assert.match(String(sent?.code),/^\d{6}$/); assert.equal(sent?.recipient_phone,'6282398454988');
+    const [stored] = await admin`select code_hash from public.phone_verification_codes where user_id=${result.user.id}`;
+    assert.ok(!String(stored?.code_hash).includes(String(sent?.code)),'only a hash of the code is stored');
+    await check(asOwner('/auth/phone-verification/confirm',{ code: sent!.code === '000000' ? '111111' : '000000' }),400);
+    await check(asOwner('/auth/phone-verification/confirm',{ code: sent!.code }),200);
+    await check(asOwner('/trfs'),200);
+    // A changed number needs a new code; the confirmed one counts again once it is back.
+    await admin`update public.employees set phone='081311112222' where id=${result.employee.id}`;
+    await check(asOwner('/trfs'),403);
+    await admin`update public.employees set phone='082398454988' where id=${result.employee.id}`;
+    await check(asOwner('/trfs'),200);
+  } finally {
+    delete process.env.PHONE_VERIFICATION;
+  }
   await invoke('HR','/employee-management',{...resetBody,operationKey:randomUUID()});
   await check(app.request('/auth/me',{headers:{Cookie:loginCookie}}),401);
   await invoke('HR','/employee-management',{action:'set_active',employeeId:result.employee.id,isActive:false,operationKey:randomUUID(),remarks:'Test deactivate'});

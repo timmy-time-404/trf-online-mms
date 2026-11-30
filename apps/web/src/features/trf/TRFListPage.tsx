@@ -96,7 +96,7 @@ const TRFListPage: React.FC = () => {
     (state) => state.deleteTRF,
   );
 
-  const { getVisibleTRFs } = useTRFStore();
+  const { getVisibleTRFs, trfRange, setTRFRange } = useTRFStore();
 
   const [searchQuery, setSearchQuery] =
     React.useState('');
@@ -346,6 +346,20 @@ const TRFListPage: React.FC = () => {
             </SelectContent>
           </Select>
 
+          {/* Q4: older finished TRFs load only on request, to keep the list light on phones. */}
+          <Select
+            value={trfRange}
+            onValueChange={(value) => void setTRFRange(value as 'recent' | 'all')}
+          >
+            <SelectTrigger className="w-full lg:w-56" aria-label="Rentang waktu TRF">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper" align="start" sideOffset={6}>
+              <SelectItem value="recent">12 bulan terakhir</SelectItem>
+              <SelectItem value="all">Semua waktu</SelectItem>
+            </SelectContent>
+          </Select>
+
           {hasActiveFilter && (
             <Button
               type="button"
@@ -464,10 +478,10 @@ const TRFListPage: React.FC = () => {
       <ConfirmDialog
         open={deleteDialogOpen}
         onOpenChange={setDeleteDialogOpen}
-        title="Delete TRF"
-        description="Are you sure you want to delete this TRF? This action cannot be undone."
+        title="Hapus TRF"
+        description="Hapus TRF ini? Tindakan ini tidak dapat dibatalkan."
         onConfirm={confirmDelete}
-        confirmText="Delete"
+        confirmText="Hapus"
         cancelText="Cancel"
         variant="danger"
         loading={isDeleting}

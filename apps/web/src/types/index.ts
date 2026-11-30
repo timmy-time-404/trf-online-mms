@@ -46,6 +46,10 @@ export interface User {
   department?: string;
   is_active?: boolean;
   mustChangePassword?: boolean;
+  /** Q6b: the WhatsApp number must be confirmed with a code before using the app. */
+  phoneVerificationRequired?: boolean;
+  /** Masked number the code goes to, e.g. 6282****988. */
+  phoneToVerify?: string;
 }
 
 export interface Employee {

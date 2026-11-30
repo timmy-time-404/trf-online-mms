@@ -10,8 +10,12 @@ services:
       DOCUMENT_SIGNING_KEY_FILE: /run/secrets/document_signing_key
       # Empty token file keeps WhatsApp delivery off; the outbox stays pending.
       FONNTE_TOKEN_FILE: /run/secrets/fonnte_token
+      # `all` sends to every employee (production). Anything else keeps the allowlist.
+      WA_MODE: ${WA_MODE:-allowlist}
       # Development safety net: only these numbers ever receive messages.
       WA_ALLOWLIST: ${WA_ALLOWLIST:-}
+      # `required`: employees confirm their WhatsApp number with a code (go-live, with WA_MODE=all).
+      PHONE_VERIFICATION: ${PHONE_VERIFICATION:-off}
     secrets: [runtime_password, document_signing_key, fonnte_token]
     networks: [database, application]
     depends_on:
