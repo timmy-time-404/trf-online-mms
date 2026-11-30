@@ -17,10 +17,10 @@ BEGIN
     'Unexpected index count';
   ASSERT (SELECT count(*) FROM pg_constraint WHERE connamespace = 'public'::regnamespace) = 176, -- +3 in 0006/0007, +6 in 0011
     'Unexpected constraint count';
-  ASSERT (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace) = 50, -- +3 in 0006, +1 in 0011
+  ASSERT (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace) = 51, -- +3 in 0006, +1 in 0011, +1 in 0013
     'Unexpected routine count';
   ASSERT (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
-    WHERE c.relnamespace = 'public'::regnamespace AND NOT t.tgisinternal) = 14, -- +1 in 0006, +1 in 0011
+    WHERE c.relnamespace = 'public'::regnamespace AND NOT t.tgisinternal) = 15, -- +1 in 0006, +1 in 0011, +1 in 0013
     'Unexpected trigger count';
   ASSERT (SELECT confrelid = 'public.users'::regclass FROM pg_constraint
     WHERE conname = 'approval_hierarchy_user_id_fkey'), 'Unexpected hierarchy FK';
