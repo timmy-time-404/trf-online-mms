@@ -131,6 +131,35 @@ try {
   await admin`update public.users set temporary_password_set_at=now()-interval '8 days' where id=${result.user.id}`;
   const expired = await check(login('1234567',nextPassword),403);
   assert.match(((await expired.json()) as { message: string }).message, /tidak dipakai selama 7 hari/);
+  // Q6b: with PHONE_VERIFICATION=required an employee confirms the WhatsApp number before anything else.
+  await admin`update public.users set must_change_password=false where id=${result.user.id}`;
+  process.env.PHONE_VERIFICATION = 'required';
+  try {
+    const otpLogin = await check(login('1234567',nextPassword),200);
+    const otpUser = (await otpLogin.json() as { user: { phoneVerificationRequired: boolean; phoneToVerify?: string } }).user;
+    assert.equal(otpUser.phoneVerificationRequired,true); assert.equal(otpUser.phoneToVerify,'6282****988');
+    const otpCookie = otpLogin.headers.get('Set-Cookie')!.split(';')[0]!;
+    const asOwner = (path: string, body?: unknown) => app.request(path,{ method: body === undefined ? 'GET' : 'POST',
+      headers:{ Origin:origin,'Content-Type':'application/json',Cookie:otpCookie }, body: body === undefined ? undefined : JSON.stringify(body) });
+    await check(asOwner('/trfs'),403);
+    await check(asOwner('/auth/phone-verification/send',{}),200);
+    await check(asOwner('/auth/phone-verification/send',{}),429);
+    const [sent] = await admin`select payload->>'code' as code,recipient_phone from public.notification_outbox
+      where template_key='PHONE_VERIFICATION' order by created_at desc limit 1`;
+    assert.match(String(sent?.code),/^\d{6}$/); assert.equal(sent?.recipient_phone,'6282398454988');
+    const [stored] = await admin`select code_hash from public.phone_verification_codes where user_id=${result.user.id}`;
+    assert.ok(!String(stored?.code_hash).includes(String(sent?.code)),'only a hash of the code is stored');
+    await check(asOwner('/auth/phone-verification/confirm',{ code: sent!.code === '000000' ? '111111' : '000000' }),400);
+    await check(asOwner('/auth/phone-verification/confirm',{ code: sent!.code }),200);
+    await check(asOwner('/trfs'),200);
+    // A changed number needs a new code; the confirmed one counts again once it is back.
+    await admin`update public.employees set phone='081311112222' where id=${result.employee.id}`;
+    await check(asOwner('/trfs'),403);
+    await admin`update public.employees set phone='082398454988' where id=${result.employee.id}`;
+    await check(asOwner('/trfs'),200);
+  } finally {
+    delete process.env.PHONE_VERIFICATION;
+  }
   await invoke('HR','/employee-management',{...resetBody,operationKey:randomUUID()});
   await check(app.request('/auth/me',{headers:{Cookie:loginCookie}}),401);
   await invoke('HR','/employee-management',{action:'set_active',employeeId:result.employee.id,isActive:false,operationKey:randomUUID(),remarks:'Test deactivate'});

@@ -67,6 +67,8 @@ function earlyRecallParams(event: string, recall: Json, remarks: string): EarlyR
 export function renderOutbox(row: OutboxRow, gaDocuments: Json | null,
   documentLink: (trfId: string, key: string, path: string) => string): OutgoingMessage[] {
   const p = row.payload;
+  if (row.template_key === 'PHONE_VERIFICATION') return [{ text:
+    `Kode verifikasi TRF Online MMS: *${text(p.code)}*\n\nBerlaku ${Number(p.minutes) || 5} menit. Jangan bagikan kode ini kepada siapa pun, termasuk HR.` }];
   if (row.template_key === 'TRF_STATUS_CHANGED' || row.template_key === 'TRF_EDITED') {
     const messages: OutgoingMessage[] = [{ text: buildTrfStatusWaMessage({
       trfNumber: text(p.trfNumber), employeeName: text(p.employeeName) || 'Karyawan',

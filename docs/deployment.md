@@ -80,9 +80,17 @@ Database yang sekarang dipakai untuk UAT akan menjadi database production, tetap
    Login sebagai `superadmin`, ganti password, lalu hapus file tersebut: `sudo rm deploy/secrets/superadmin-credentials.json`.
 3. Rotasi secret yang pernah dipakai saat pengembangan: `document_signing_key`, password runtime (`runtime_password` + `provision-runtime`), dan token Fonnte. Lalu `$FULL up -d`.
 4. HR/GA memasukkan data asli: department (reference master), lokasi, hotel, karyawan dan akun, serta roster. Password awal karyawan adalah tanggal lahir masing-masing (Q3b), wajib diganti saat login pertama, dan kedaluwarsa setelah 7 hari kalau belum dipakai.
-5. Di `deploy/.env`, set `WA_MODE=all` (Q6), lalu `$FULL up -d api`.
+5. Di `deploy/.env`, set `WA_MODE=all` dan `PHONE_VERIFICATION=required` (Q6, lihat bagian Verifikasi nomor WhatsApp), lalu `$FULL up -d api`.
 6. Nyalakan backup: `sudo systemctl enable --now trf-backup.timer`. Jalankan backup pertama dan uji restore (`trf-restore-test`). Hapus snapshot dummy lama dari restic bila tidak diperlukan.
 7. Pasang heartbeat backup (`HEARTBEAT_URL`), lalu arahkan UptimeRobot ke `/api/health/ready`.
+## Verifikasi nomor WhatsApp
+
+Keputusan Q6b: karyawan mengonfirmasi nomor WhatsApp-nya dengan kode 6 angka yang dikirim lewat WhatsApp, **saat login pertama** (setelah ganti password) dan **setiap kali nomor HP-nya diubah**. Selama belum terverifikasi, semua endpoint selain verifikasi menjawab 403 `PHONE_UNVERIFIED`, dan aplikasi mengarahkan karyawan ke `/verify-phone`.
+
+- Aturannya hanya berlaku kalau `PHONE_VERIFICATION=required` di `deploy/.env`. Default-nya `off`, karena di pengembangan dan UAT WhatsApp hanya sampai ke nomor allowlist, sehingga hampir semua akun akan terkunci. Nyalakan saat go-live, bersama `WA_MODE=all`.
+- Kode berlaku 5 menit, maksimal 5 kali salah per kode, kirim ulang paling cepat setelah 60 detik, dan maksimal 5 kode per jam. Database hanya menyimpan hash kode.
+- Akun tanpa data karyawan (misalnya admin) atau tanpa nomor HP yang valid tidak diminta verifikasi.
+- Kalau Fonnte bermasalah, karyawan yang belum terverifikasi tidak bisa memakai aplikasi. Matikan sementara dengan `PHONE_VERIFICATION=off`, lalu `$FULL up -d api`.
 
 ## Menjalankan fondasi privat
 

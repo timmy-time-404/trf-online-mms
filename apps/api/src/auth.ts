@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { phoneStatus } from './modules/phone-verification/routes.ts';
 import { hash, verify } from '@node-rs/argon2';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -84,7 +85,7 @@ export const createAuthRoutes = (db: Database, origin: string) => {
           const token = randomBytes(32).toString('base64url');
           const [session] = await tx`insert into public.app_sessions(user_id, token_hash, expires_at)
             values (${user.id}, ${digest(token)}, now() + interval '30 minutes') returning expires_at`;
-          return { user: publicUser(user), token, expiresAt: session?.expires_at };
+          return { user: { ...publicUser(user), ...await phoneStatus(tx, user.id) }, token, expiresAt: session?.expires_at };
         });
       if (reserved && 'denied' in result && user) {
         await db`update public.app_login_attempts set user_id=${user.id} where id=${reserved}`;
@@ -117,7 +118,7 @@ export const createAuthRoutes = (db: Database, origin: string) => {
       where token_hash=${digest(token)} and revoked_at is null and expires_at > now() returning expires_at`;
     if (!session) return c.json({ message: 'Sesi berakhir.' }, 401);
     setCookie(c, COOKIE, token, { ...cookieOptions, expires: new Date(session.expires_at) });
-    return c.json({ user: publicUser(user), expiresAt: session.expires_at });
+    return c.json({ user: { ...publicUser(user), ...await phoneStatus(db, user.id) }, expiresAt: session.expires_at });
   });
 
   routes.post('/logout', async (c) => {

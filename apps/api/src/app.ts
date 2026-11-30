@@ -16,6 +16,7 @@ import { createManpowerDashboardRoutes } from './modules/manpower-dashboard/rout
 import { createEarlyRecallRoutes } from './modules/early-recall-workflow/routes.ts';
 import { createDocumentRoutes, createPublicDocumentRoutes } from './modules/documents/routes.ts';
 import type { FileStorage } from './modules/documents/storage.ts';
+import { createPhoneVerificationRoutes } from './modules/phone-verification/routes.ts';
 import { createReportRoutes } from './modules/reports/routes.ts';
 import { requestLog } from './logging.ts';
 import { createClientErrorRoutes } from './clientErrors.ts';
@@ -53,6 +54,7 @@ export const createApp = (database?: ReturnType<typeof openDatabase>, origin?: s
   if (database && origin) app.route('/trfs', createTRFRoutes(database, origin));
   if (database && origin) {
     app.route('/auth/change-password', createChangePasswordRoutes(database, origin));
+    app.route('/auth/phone-verification', createPhoneVerificationRoutes(database, origin));
     app.route('/employee-management', createEmployeeManagementRoutes(database, origin));
     app.route('/roster-operations', createRosterOperationsRoutes(database, origin));
     app.route('/manpower-dashboard', createManpowerDashboardRoutes(database, origin));

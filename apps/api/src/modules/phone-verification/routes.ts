@@ -1,0 +1,86 @@
+import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
+import { z } from 'zod';
+import { jsonBody, protectedRoutes, type Database } from '../../http.ts';
+import { normalizeIndonesianPhone } from '../../notifications/render.ts';
+import type { Connection } from '../trf/repository.ts';
+
+/**
+ * Q6b: an employee confirms their WhatsApp number with a code sent to it, at first login and
+ * again whenever the number changes. Enforced only with PHONE_VERIFICATION=required, switched
+ * on at go-live with WA_MODE=all; in development most numbers cannot receive WhatsApp.
+ */
+export const phoneVerificationEnforced = () => process.env.PHONE_VERIFICATION === 'required';
+const CODE_MINUTES = 5;
+const MAX_ATTEMPTS = 5;
+const RESEND_SECONDS = 60;
+const MAX_PER_HOUR = 5;
+
+const mask = (phone: string) => `${phone.slice(0, 4)}****${phone.slice(-3)}`;
+const codeHash = (userId: string, code: string) => createHash('sha256').update(`${userId}:${code}`).digest();
+
+/**
+ * The number to verify, or null when nothing is needed: verification off, no linked
+ * employee, no valid number to send to, or this exact number was already confirmed.
+ */
+export async function pendingPhone(db: Connection, userId: string) {
+  const [row] = await db<{ phone: string | null; phone_verified: string | null }[]>`
+    select e.phone,e.phone_verified from public.users u
+    join public.employees e on e.id=coalesce(u.employee_id,(select id from public.employees where user_id=u.id limit 1))
+    where u.id=${userId}`;
+  const phone = normalizeIndonesianPhone(row?.phone);
+  return phone && row?.phone_verified !== phone ? phone : null;
+}
+/** Extra fields for the session user, so the UI can route to the verification page. */
+export async function phoneStatus(db: Connection, userId: string) {
+  if (!phoneVerificationEnforced()) return { phoneVerificationRequired: false };
+  const phone = await pendingPhone(db, userId);
+  return phone ? { phoneVerificationRequired: true, phoneToVerify: mask(phone) } : { phoneVerificationRequired: false };
+}
+
+export function createPhoneVerificationRoutes(db: Database, origin: string) {
+  const app = protectedRoutes(db, origin, undefined, 4096, false, true);
+
+  app.post('/send', async (c) => {
+    const actor = c.get('actor');
+    return db.begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(hashtextextended(${`phone-verification:${actor.id}`},0))`;
+      const phone = await pendingPhone(tx, actor.id);
+      if (!phone) return c.json({ message: 'Nomor WhatsApp sudah terverifikasi atau belum tercatat. Hubungi HR bila nomor salah.' }, 409);
+      const [recent] = await tx<{ last_seconds: number | null; last_hour: number }[]>`
+        select extract(epoch from now()-max(created_at))::int as last_seconds,
+          count(*) filter (where created_at > now()-interval '1 hour')::int as last_hour
+        from public.phone_verification_codes where user_id=${actor.id}`;
+      if ((recent?.last_seconds ?? Infinity) < RESEND_SECONDS) return c.json({ message: `Tunggu ${RESEND_SECONDS} detik sebelum meminta kode baru.` }, 429);
+      if ((recent?.last_hour ?? 0) >= MAX_PER_HOUR) return c.json({ message: 'Terlalu banyak permintaan kode. Coba lagi dalam 1 jam.' }, 429);
+      const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+      await tx`insert into public.phone_verification_codes(user_id,phone,code_hash,expires_at)
+        values (${actor.id},${phone},${codeHash(actor.id, code).toString('hex')},now()+make_interval(mins => ${CODE_MINUTES}))`;
+      await tx`insert into public.notification_outbox(recipient_phone,template_key,payload)
+        values (${phone},'PHONE_VERIFICATION',${tx.json({ code, minutes: CODE_MINUTES })})`;
+      return c.json({ sentTo: mask(phone), expiresInMinutes: CODE_MINUTES });
+    });
+  });
+
+  app.post('/confirm', async (c) => {
+    const actor = c.get('actor');
+    const { code } = await jsonBody(z.object({ code: z.string().regex(/^\d{6}$/, 'Kode terdiri dari 6 angka.') }).strict(), c.req);
+    return db.begin(async (tx) => {
+      const [latest] = await tx<{ id: string; phone: string; code_hash: string; attempts: number; expired: boolean }[]>`
+        select id,phone,code_hash,attempts,expires_at<=now() as expired from public.phone_verification_codes
+        where user_id=${actor.id} and verified_at is null order by created_at desc limit 1 for update`;
+      if (!latest || latest.expired) return c.json({ message: 'Kode sudah kedaluwarsa. Minta kode baru.' }, 400);
+      if (latest.attempts >= MAX_ATTEMPTS) return c.json({ message: 'Terlalu banyak kode salah. Minta kode baru.' }, 429);
+      if (!timingSafeEqual(Buffer.from(latest.code_hash, 'hex'), codeHash(actor.id, code))) {
+        await tx`update public.phone_verification_codes set attempts=attempts+1 where id=${latest.id}`;
+        return c.json({ message: 'Kode salah.' }, 400);
+      }
+      // The number may have changed after the code was sent; then this code proves nothing.
+      if (await pendingPhone(tx, actor.id) !== latest.phone) return c.json({ message: 'Nomor WhatsApp berubah. Minta kode baru.' }, 409);
+      await tx`update public.phone_verification_codes set verified_at=now() where id=${latest.id}`;
+      await tx`update public.employees set phone_verified=${latest.phone}
+        where id=coalesce(${actor.employeeId}::uuid,(select id from public.employees where user_id=${actor.id} limit 1))`;
+      return c.json({ verified: true });
+    });
+  });
+  return app;
+}
