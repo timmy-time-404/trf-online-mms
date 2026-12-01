@@ -3,9 +3,10 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { useDashboardStore } from '@/store';
 import { TrendingUp } from 'lucide-react';
-import type { TooltipProps } from 'recharts';
+import type { TooltipContentProps } from 'recharts';
 
-const WeeklyTooltip: React.FC<TooltipProps<number, string>> = ({ active, payload, label }) => {
+// recharts 3: a custom tooltip receives TooltipContentProps (payload, label, active).
+const WeeklyTooltip = ({ active, payload, label }: TooltipContentProps) => {
   if (!active || !payload?.length) return null;
 
   return (
@@ -64,7 +65,7 @@ const WeeklyTravelChart: React.FC = () => {
                 tickLine={false}
                 tick={{ fill: '#6B7280', fontSize: 12 }}
               />
-              <Tooltip content={<WeeklyTooltip />} />
+              <Tooltip content={WeeklyTooltip} />
               <Legend 
                 verticalAlign="top" 
                 height={36}
