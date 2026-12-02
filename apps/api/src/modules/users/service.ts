@@ -1,18 +1,38 @@
 import { randomBytes } from 'node:crypto';
 import { hash } from '@node-rs/argon2';
 import { z } from 'zod';
+import { HTTPException } from 'hono/http-exception';
 import { userRoleSchema } from '@trf/shared';
 import { found, type Database } from '../../http.ts';
 import { writeAdminAudit } from '../../audit.ts';
 import type { Actor } from '../../middleware/auth.ts';
+import type { Connection } from '../trf/repository.ts';
 import * as repo from './repository.ts';
 
 export const userInput = z.object({ username: z.string().trim().min(1).max(128), email: z.email().max(254),
   role: userRoleSchema, department: z.string().max(200).nullable().optional(), employee_id: z.uuid().nullable().optional() }).strict();
 export const userPatch = userInput.partial().refine((input) => Object.keys(input).length > 0, 'Tidak ada perubahan.');
+async function assertRolePrerequisites(db: Connection, final: { role: z.output<typeof userRoleSchema>;
+  department?: string | null; employee_id?: string | null }, userId?: string) {
+  if (final.role === 'HOD' || final.role === 'ADMIN_DEPT') {
+    if (!final.department?.trim()) throw new HTTPException(400, {
+      message: 'Department wajib diisi untuk akun HOD atau ADMIN_DEPT.',
+    });
+  }
+  if (final.role !== 'EMPLOYEE') {
+    if (final.employee_id) throw new HTTPException(400, { message: 'Pemetaan employee hanya untuk role EMPLOYEE.' });
+    return;
+  }
+  if (!userId) throw new HTTPException(400, { message: 'Buat akun EMPLOYEE melalui onboarding di halaman Employees.' });
+  if (!final.employee_id) throw new HTTPException(400, { message: 'Akun EMPLOYEE harus terhubung ke employee yang sah.' });
+  const { employee, claim } = await repo.employeeMapping(db, final.employee_id, userId);
+  if (!employee || !employee.is_active || employee.user_id !== userId || claim)
+    throw new HTTPException(400, { message: 'Pemetaan EMPLOYEE tidak aktif atau sudah terhubung ke akun lain. Gunakan onboarding HR.' });
+}
 export const createUsersService = (db: Database) => ({
   list: async () => (await repo.list(db)).map(repo.dto),
   create: async (actor: Actor, input: z.output<typeof userInput>) => {
+    await assertRolePrerequisites(db, input);
     const temporaryPassword = randomBytes(18).toString('base64url');
     const passwordHash = await hash(temporaryPassword);
     return db.begin(async (tx) => {
@@ -23,6 +43,11 @@ export const createUsersService = (db: Database) => ({
   },
   update: async (actor: Actor, id: string, input: z.output<typeof userPatch>) => db.begin(async (tx) => {
     const before = found(await repo.find(tx, id, true));
+    const final = { role: input.role ?? before.role, department: input.department === undefined ? before.department : input.department,
+      employee_id: input.employee_id === undefined ? before.employee_id : input.employee_id };
+    if (before.role === 'EMPLOYEE' && final.role !== 'EMPLOYEE')
+      throw new HTTPException(400, { message: 'Perubahan role akun EMPLOYEE harus melalui pengelolaan employee.' });
+    await assertRolePrerequisites(tx, final, id);
     const user = found(await repo.update(tx, id, input));
     await writeAdminAudit(tx, actor, 'USER', id, 'UPDATE', before, user);
     return repo.dto(user);
