@@ -40,7 +40,7 @@ const TRFDetailPage: React.FC = () => {
     return () => { current = false; };
   }, [id]);
 
-  const trf = (id ? getTRFById(id) : undefined) ?? fetched ?? undefined;
+  const trf = fetched === null ? undefined : fetched ?? (id ? getTRFById(id) : undefined);
 
   if (!trf) {
     return (
@@ -88,6 +88,18 @@ const TRFDetailPage: React.FC = () => {
         onEdit={handleEdit}
         onDelete={handleDelete}
       />
+      {trf.status === 'CANCELLED' && (
+        <Card className="max-w-4xl border-amber-200 bg-amber-50">
+          <CardHeader><CardTitle className="text-lg">Pembatalan TRF</CardTitle></CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <p><strong>Alasan:</strong> {trf.cancellation?.reason || 'Alasan tidak tersedia untuk record ini.'}</p>
+            <p><strong>Dibatalkan oleh:</strong> {trf.cancellation?.actorName || 'Pelaku tidak tercatat.'}</p>
+            <p><strong>Waktu:</strong> {trf.cancellation?.cancelledAt
+              ? new Date(trf.cancellation.cancelledAt).toLocaleString('id-ID', { timeZone: 'Asia/Makassar', dateStyle: 'medium', timeStyle: 'short' }) + ' WITA'
+              : 'Waktu tidak tercatat.'}</p>
+          </CardContent>
+        </Card>
+      )}
         <div className="flex justify-end max-w-4xl">
         <ExportTRFButton trf={trf} />
       </div>
@@ -125,8 +137,8 @@ const TRFDetailPage: React.FC = () => {
         <textarea id="cancel-reason" className="block w-full border rounded p-3" value={cancelReason} onChange={(e)=>setCancelReason(e.target.value)} maxLength={4000} />
         <Button disabled={!cancelReason.trim() || isDeleting} onClick={async()=>{
           setIsDeleting(true);
-          try { await apiRequest('/trfs/'+trf.id+'/cancel',{method:'POST',version:trf.version ?? 0,body:{remarks:cancelReason}});
-            await fetchAllData(); setCancelOpen(false); toast.success('TRF dibatalkan'); }
+          try { const cancelled = await apiRequest<TRF>('/trfs/'+trf.id+'/cancel',{method:'POST',version:trf.version ?? 0,body:{remarks:cancelReason}});
+            setFetched(cancelled); await fetchAllData(); setCancelOpen(false); toast.success('TRF dibatalkan'); }
           catch { /* API client displays the actionable server error. */ }
           finally {setIsDeleting(false);}
         }}>Konfirmasi pembatalan</Button>
