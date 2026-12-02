@@ -1,4 +1,4 @@
-import { createTRFSchema, trfPatchSchema, getNextStatus, missingApprover,
+import { createTRFSchemaForDate, trfPatchSchema, getNextStatus, missingApprover, businessDate,
   isHRLumpsumAmount, REVIEW_STATUSES, type TrfStatus, type WorkflowAction } from '@trf/shared';
 import { HTTPException } from 'hono/http-exception';
 import type postgres from 'postgres';
@@ -78,7 +78,13 @@ export const createWorkflowService = (db: ReturnType<typeof openDatabase>) => ({
       if (input.updates.employeeId && input.updates.employeeId !== row.employee_id)
         throw new HTTPException(403, { message: 'Pemilik TRF tidak boleh diubah.' });
       const current = repo.trfDTO(row);
-      const changed = parse(createTRFSchema, { employeeId: row.employee_id,
+      const originalStart = current.purposeEntries[0]?.startDate ?? current.startDate;
+      const editedStart = input.updates.purposeEntries?.[0]?.startDate
+        ?? (current.purposeEntries.length ? originalStart : input.updates.startDate ?? originalStart);
+      // D8 measures an unchanged trip against its original submission, not the review day.
+      const submissionDate = row.submitted_at && editedStart === originalStart
+        ? businessDate(new Date(row.submitted_at)) : undefined;
+      const changed = parse(createTRFSchemaForDate(submissionDate), { employeeId: row.employee_id,
         travelPurpose: current.travelPurpose, startDate: current.startDate, endDate: current.endDate,
         purposeRemarks: current.purposeRemarks, purposeEntries: current.purposeEntries.length ? current.purposeEntries : undefined,
         accommodation: current.accommodation, accommodations: current.accommodations,

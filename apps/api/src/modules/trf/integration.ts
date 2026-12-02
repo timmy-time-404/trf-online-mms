@@ -5,7 +5,7 @@ import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { resolve } from 'node:path';
-import { USER_ROLES } from '@trf/shared';
+import { USER_ROLES, addDays, businessDate } from '@trf/shared';
 import { openDatabase } from '../../db/connection.ts';
 import { createApp } from '../../app.ts';
 
@@ -109,6 +109,16 @@ try {
   await expectStatus(request('HOD', '/not-an-id'), 400);
   // D8: preserve the legacy fixture dates with a late submission reason.
   const input = { lateSubmissionReason: 'Integration fixture', employeeId: employeeA, department: 'spoofed', travelPurpose: 'TRAINING', startDate: '2026-12-01', endDate: '2026-12-02', purposeRemarks: 'Training', travelArrangements: [] };
+  const near = { ...input, startDate:addDays(businessDate(),5), endDate:addDays(businessDate(),6), lateSubmissionReason:undefined };
+  await expectStatus(request('EMPLOYEE','','POST',near),400);
+  const boundary = await (await expectStatus(request('EMPLOYEE','','POST',{...near,
+    startDate:addDays(businessDate(),14),endDate:addDays(businessDate(),15)}),201)).json() as {id:string};
+  createdTRFs.push(boundary.id);
+  const nearDraft = await (await expectStatus(request('EMPLOYEE','','POST',{...near,draft:true}),201)).json() as {id:string};
+  createdTRFs.push(nearDraft.id);
+  await expectStatus(request('EMPLOYEE','/' + nearDraft.id + '/resubmit','POST',{}),400);
+  await expectStatus(request('EMPLOYEE','/' + nearDraft.id,'PUT',{lateSubmissionReason:'Urgent request'}),200);
+  await expectStatus(request('EMPLOYEE','/' + nearDraft.id + '/resubmit','POST',{}),200);
   const created = await (await expectStatus(request('EMPLOYEE', '', 'POST', input), 201)).json() as { id: string; status: string; trfNumber: string; department: string };
   createdTRFs.push(created.id);
   assert.equal(created.status, 'SUBMITTED'); assert.equal(created.department, ' HrMd ');

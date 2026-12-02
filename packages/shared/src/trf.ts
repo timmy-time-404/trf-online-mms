@@ -64,11 +64,11 @@ export const draftTRFSchema = trfFields.partial().extend({ employeeId: z.uuid(),
   startDate: z.string().refine((v)=>!v || isCalendarDate(v),'Tanggal mulai tidak valid.').optional(),
   endDate: z.string().refine((v)=>!v || isCalendarDate(v),'Tanggal selesai tidak valid.').optional(),
 });
-export const createTRFSchema = trfFields.superRefine((input, ctx) => {
+export const createTRFSchemaForDate = (submissionDate?: string) => trfFields.superRefine((input, ctx) => {
   const entries = input.purposeEntries ?? [{ id: 'legacy', ...input }];
   const result = travelPurposeEntriesSchema.safeParse(entries);
   if (!result.success) for (const issue of result.error.issues) ctx.addIssue({ code: 'custom', message: issue.message, path: ['purposeEntries', ...issue.path] });
-  if (isUrgent(entries[0]?.startDate) && !input.lateSubmissionReason?.trim())
+  if (isUrgent(entries[0]?.startDate, submissionDate) && !input.lateSubmissionReason?.trim())
     ctx.addIssue({ code: 'custom', message: 'Alasan keterlambatan wajib untuk pengajuan kurang dari H-14.', path: ['lateSubmissionReason'] });
 }).transform((input) => {
   // Modern entries are authoritative; legacy columns mirror the first entry.
@@ -76,4 +76,5 @@ export const createTRFSchema = trfFields.superRefine((input, ctx) => {
   return first ? { ...input, travelPurpose: first.travelPurpose, startDate: first.startDate,
     endDate: first.endDate, purposeRemarks: first.purposeRemarks } : input;
 });
+export const createTRFSchema = createTRFSchemaForDate();
 export type CreateTRF = z.infer<typeof createTRFSchema>;
