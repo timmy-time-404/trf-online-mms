@@ -56,9 +56,9 @@ export const createWorkflowService = (db: ReturnType<typeof openDatabase>) => ({
     const stamp = now.toISOString();
     const payload: Record<string, postgres.SerializableParameter> = { updated_at: now };
     let target = row.status;
-    let remarks = '';
+    let remarks: string;
     let requiresDocument = false;
-    let note = '';
+    let note: string;
     let action: WorkflowAction | undefined;
     let lumpsum: z.output<typeof lumpsumSchema> | undefined;
     const editedOnly = kind === 'edit-approve' && actor.role === 'GA';
