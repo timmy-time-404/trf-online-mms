@@ -9,8 +9,8 @@
 # to a release whose code works with the current schema.
 set -eu
 
-ROOT=/opt/trf-dev/foundation
-BACKUPS=/opt/trf-dev/backups
+ROOT=${TRF_ROOT:-/opt/trf-dev/foundation}
+BACKUPS=${TRF_BACKUPS:-/opt/trf-dev/backups}
 cd "$ROOT"
 
 action=${1:-}
@@ -22,17 +22,26 @@ esac
 BASE="docker compose --env-file deploy/.env -f deploy/compose.yaml"
 FULL="$BASE -f deploy/compose.auth.yaml -f deploy/compose.domain.yaml"
 
-health() {
-  for _ in $(seq 1 30); do
-    if curl -fsS "https://$(grep '^APP_DOMAIN=' deploy/.env | cut -d= -f2)/api/health" >/dev/null 2>&1; then
-      echo "Health check passed."; return 0
+readiness() {
+  for _ in $(seq 1 "${TRF_READY_ATTEMPTS:-30}"); do
+    if curl -fsS --connect-timeout 2 --max-time 3 "https://$(grep '^APP_DOMAIN=' deploy/.env | cut -d= -f2)/api/health/ready" >/dev/null 2>&1; then
+      echo "Runtime database readiness passed."; return 0
     fi
-    sleep 2
+    sleep "${TRF_READY_DELAY:-2}"
   done
-  echo "Health check failed." >&2; return 1
+  echo "Runtime database readiness failed after ${TRF_READY_ATTEMPTS:-30} attempts; check API/database logs and grants." >&2; return 1
 }
 
 set_tag() { sed -i "s/^RELEASE_TAG=.*/RELEASE_TAG=$1/" deploy/.env; }
+
+restore_previous() {
+  echo "Release $tag failed; restoring $previous. Database migrations are forward-only." >&2
+  set_tag "$previous"
+  if ! $FULL up -d --wait --wait-timeout 180 || ! readiness; then
+    echo "Previous image also failed readiness; operator intervention is required." >&2
+  fi
+  exit 1
+}
 
 case "$action" in
   release)
@@ -53,17 +62,11 @@ case "$action" in
     $FULL build
     $BASE run --rm db-tools
     $BASE run --rm db-tools node dist/db/provision-runtime.js
-    if ! $FULL up -d --wait --wait-timeout 180 || ! health; then
-      echo "Release $tag failed; restoring $previous." >&2
-      set_tag "$previous"
-      $FULL up -d --wait --wait-timeout 180 || true
-      exit 1
-    fi
+    if ! $FULL up -d --wait --wait-timeout 180 || ! readiness; then restore_previous; fi
     # "up -d" keeps the gateway running when only the mounted Caddyfile changed.
     if [ "$caddy_before" != "$caddy_after" ]; then
       echo "Caddyfile.domain changed; restarting the public gateway."
-      $FULL restart public-gateway
-      health
+      if ! $FULL restart public-gateway || ! readiness; then restore_previous; fi
     fi
     # Keep the last five dumps.
     ls -1t "$BACKUPS"/pre-*.dump 2>/dev/null | tail -n +6 | xargs -r rm -f
@@ -73,7 +76,7 @@ case "$action" in
     docker image inspect "trf-api:$tag" >/dev/null 2>&1 || { echo "No images for $tag." >&2; exit 2; }
     set_tag "$tag"
     $FULL up -d --wait --wait-timeout 180
-    health
+    readiness
     echo "Rolled back to $tag."
     ;;
   *)
