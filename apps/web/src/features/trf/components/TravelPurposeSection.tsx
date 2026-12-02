@@ -32,6 +32,7 @@ interface TravelPurposeSectionProps {
   entries  : TravelPurposeEntry[];
   onChange : (entries: TravelPurposeEntry[]) => void;
   disabled?: boolean;
+  lockedPurpose?: boolean;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -42,9 +43,10 @@ const EntryCard: React.FC<{
   index    : number;
   canRemove: boolean;
   disabled?: boolean;
+  lockedPurpose?: boolean;
   onChange : (id: string, field: keyof TravelPurposeEntry, value: string) => void;
   onRemove : (id: string) => void;
-}> = ({ entry, index, canRemove, disabled, onChange, onRemove }) => {
+}> = ({ entry, index, canRemove, disabled, lockedPurpose, onChange, onRemove }) => {
   // Parse selected purposes dari field travelPurpose
   const selectedPurposes = parsePurposes(entry.travelPurpose);
 
@@ -63,7 +65,7 @@ const EntryCard: React.FC<{
         <span className="text-sm font-semibold text-gray-700">
           Travel Purpose #{index + 1}
         </span>
-        {canRemove && !disabled && (
+        {canRemove && !disabled && !lockedPurpose && (
           <Button
             type="button" variant="ghost" size="sm"
             onClick={() => onRemove(entry.id)}
@@ -78,11 +80,13 @@ const EntryCard: React.FC<{
       <div className="space-y-2">
         <Label>
           Travel Purpose <span className="text-red-500">*</span>
-          <span className="text-xs text-gray-400 font-normal ml-2">
+          {!lockedPurpose && <span className="text-xs text-gray-400 font-normal ml-2">
             (pilih satu atau lebih)
-          </span>
+          </span>}
         </Label>
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-x-4 gap-y-2.5 p-3 border border-gray-200 rounded-lg bg-white">
+        {lockedPurpose ? (
+          <p className="rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-700">Early Recall (ditetapkan oleh sistem)</p>
+        ) : <div className="grid grid-cols-2 md:grid-cols-3 gap-x-4 gap-y-2.5 p-3 border border-gray-200 rounded-lg bg-white">
           {TRAVEL_PURPOSE_OPTIONS.map(opt => (
             <label
               key={opt.key}
@@ -101,10 +105,10 @@ const EntryCard: React.FC<{
               <span className="leading-tight">{opt.label}</span>
             </label>
           ))}
-        </div>
+        </div>}
 
         {/* Badge ringkasan yang dipilih */}
-        {selectedPurposes.length > 0 && (
+        {!lockedPurpose && selectedPurposes.length > 0 && (
           <div className="flex flex-wrap gap-1.5 pt-1">
             {selectedPurposes.map(key => {
               const opt = TRAVEL_PURPOSE_OPTIONS.find(o => o.key === key);
@@ -176,6 +180,7 @@ const TravelPurposeSection: React.FC<TravelPurposeSectionProps> = ({
   entries,
   onChange,
   disabled = false,
+  lockedPurpose = false,
 }) => {
   const handleChange = (id: string, field: keyof TravelPurposeEntry, value: string) =>
     onChange(entries.map(e => e.id === id ? { ...e, [field]: value } : e));
@@ -190,11 +195,11 @@ const TravelPurposeSection: React.FC<TravelPurposeSectionProps> = ({
             </div>
             <div>
               <CardTitle className="text-lg">Travel Purpose</CardTitle>
-              <p className="text-sm text-gray-500">Pilih tujuan perjalanan (bisa lebih dari 1)</p>
+              <p className="text-sm text-gray-500">{lockedPurpose ? 'Tujuan Early Recall ditetapkan oleh sistem' : 'Pilih tujuan perjalanan (bisa lebih dari 1)'}</p>
             </div>
           </div>
 
-          {!disabled && (
+          {!disabled && !lockedPurpose && (
             <Button
               type="button" variant="outline" size="sm"
               onClick={() => onChange([...entries, createEmptyPurposeEntry()])}
@@ -223,6 +228,7 @@ const TravelPurposeSection: React.FC<TravelPurposeSectionProps> = ({
             index={idx}
             canRemove={entries.length > 1}
             disabled={disabled}
+            lockedPurpose={lockedPurpose}
             onChange={handleChange}
             onRemove={id => onChange(entries.filter(e => e.id !== id))}
           />

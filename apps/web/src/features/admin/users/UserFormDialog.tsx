@@ -10,6 +10,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
+import { Link } from "react-router-dom";
 
 // ✅ 1. IMPORT TIPE USER
 import type { User, UserRole } from "@/types";
@@ -38,7 +39,7 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
   }>({
     username: "",
     email: "",
-    role: "EMPLOYEE",
+    role: "HR",
     department: "",
   });
 
@@ -54,7 +55,7 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
       setForm({
         username: "",
         email: "",
-        role: "EMPLOYEE",
+        role: "HR",
         department: "",
       });
     }
@@ -62,6 +63,10 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if ((form.role === 'HOD' || form.role === 'ADMIN_DEPT') && !form.department.trim()) {
+      toast.error('Department wajib diisi untuk akun HOD atau ADMIN_DEPT.');
+      return;
+    }
     setIsSubmitting(true);
     try {
       if (isEdit && user) {
@@ -97,6 +102,9 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
           <Input aria-label="Password sementara" readOnly value={temporaryPassword} autoComplete="off" />
           <Button type="button" onClick={() => closeDialog(false)}>Selesai</Button>
         </div> : <form onSubmit={handleSubmit} className="space-y-4 py-4">
+          {!isEdit && <p className="text-sm text-gray-600">
+            Akun EMPLOYEE dibuat melalui onboarding HR di <Link to="/employees" onClick={() => closeDialog(false)} className="font-medium text-blue-700 underline">halaman Employees</Link>.
+          </p>}
           <div className="space-y-2">
             <label className="text-sm font-medium">Username</label>
             <Input
@@ -125,8 +133,9 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
               className="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm"
               value={form.role}
               onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })}
+              disabled={user?.role === 'EMPLOYEE'}
             >
-              <option value="EMPLOYEE">EMPLOYEE</option>
+              <option value="EMPLOYEE" disabled={user?.role !== 'EMPLOYEE'}>EMPLOYEE (onboarding HR)</option>
               <option value="ADMIN_DEPT">ADMIN_DEPT</option>
               <option value="HOD">HOD</option>
               <option value="HR">HR</option>
@@ -137,11 +146,12 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium">Department</label>
+            <label className="text-sm font-medium">Department{(form.role === 'HOD' || form.role === 'ADMIN_DEPT') && ' *'}</label>
             <Input
               value={form.department}
               onChange={(e) => setForm({ ...form, department: e.target.value })}
               placeholder="e.g. IT, HR, Finance"
+              required={form.role === 'HOD' || form.role === 'ADMIN_DEPT'}
             />
           </div>
 

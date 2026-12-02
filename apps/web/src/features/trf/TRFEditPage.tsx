@@ -57,6 +57,7 @@ const TRFEditPage: React.FC = () => {
   const isGAEditOnly =
     currentUser?.role === 'GA' && trf?.status === 'PM_APPROVED';
   const isEditApproveMode = isHREditApprove || isGAEditOnly;
+  const isSystemRecallEdit = isGAEditOnly && trf?.travelPurpose === 'EARLY_RECALL';
 
   useEffect(() => {
     if (!trf || isLoaded) return;
@@ -184,7 +185,7 @@ const TRFEditPage: React.FC = () => {
   };
 
   const validateForm = (): boolean => {
-    const error = validateTravelPurposeEntries(purposeEntries);
+    const error = validateTravelPurposeEntries(purposeEntries, isSystemRecallEdit);
     if (error) {
       toast.error(error);
       return false;
@@ -327,7 +328,7 @@ const TRFEditPage: React.FC = () => {
       <div className="space-y-6">
         <EmployeeInfoSection selectedEmployeeId={trf.employeeId} disabled />
 
-        <TravelPurposeSection entries={purposeEntries} onChange={setPurposeEntries} />
+        <TravelPurposeSection entries={purposeEntries} onChange={setPurposeEntries} lockedPurpose={isSystemRecallEdit} />
 
         <AccommodationSection
           entries={accommodationEntries}

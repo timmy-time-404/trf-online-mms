@@ -59,7 +59,7 @@ try {
     assert.ok(!/password_?hash/i.test(text), 'A response exposed a password hash');
     return response;
   };
-  const body = { username: randomUUID(), email: 'managed@example.invalid', role: 'EMPLOYEE' };
+  const body = { username: randomUUID(), email: 'managed@example.invalid', role: 'HR' };
   const managed = await (await expectStatus(request('SUPER_ADMIN', '/users', 'POST', body), 201)).json() as {
     user: { id: string; mustChangePassword: boolean }; temporaryPassword: string;
   };
@@ -107,6 +107,34 @@ try {
   // 0015: one email may serve several accounts; only the username must be unique.
   const sharedEmail = await (await expectStatus(request('SUPER_ADMIN', '/users', 'POST', { ...body, username: randomUUID() }), 201)).json() as typeof managed;
   users.push(sharedEmail.user.id);
+  await expectStatus(request('SUPER_ADMIN','/users','POST',{...body,username:randomUUID(),role:'EMPLOYEE'}),400);
+  await expectStatus(request('SUPER_ADMIN','/users','POST',{...body,username:randomUUID(),role:'EMPLOYEE',employee_id:colleague}),400);
+  for (const role of ['HOD','ADMIN_DEPT']) {
+    await expectStatus(request('SUPER_ADMIN','/users','POST',{...body,username:randomUUID(),role,department:'  '}),400);
+    const scoped = await (await expectStatus(request('SUPER_ADMIN','/users','POST',{
+      ...body,username:randomUUID(),role,department:' HRMD ' }),201)).json() as typeof managed;
+    users.push(scoped.user.id);
+    await expectStatus(request('SUPER_ADMIN','/users/' + scoped.user.id,'PUT',{department:'  '}),400);
+    await expectStatus(request('SUPER_ADMIN','/users/' + scoped.user.id,'PUT',{username:randomUUID()}),200);
+  }
+  await expectStatus(request('SUPER_ADMIN','/users/' + managed.user.id,'PUT',{role:'HOD'}),400);
+  await expectStatus(request('SUPER_ADMIN','/users/' + managed.user.id,'PUT',{role:'EMPLOYEE',employee_id:colleague}),400);
+  await expectStatus(request('SUPER_ADMIN','/users/' + managed.user.id,'PUT',{role:'HOD',department:'HRMD'}),200);
+  await expectStatus(request('SUPER_ADMIN','/users/' + managed.user.id,'PUT',{department:' ' }),400);
+  const existingEmployeeUser = roleUsers.get('EMPLOYEE')!;
+  await expectStatus(request('SUPER_ADMIN','/users/' + existingEmployeeUser,'PUT',{username:randomUUID()}),200);
+  await expectStatus(request('SUPER_ADMIN','/users/' + existingEmployeeUser,'PUT',{employee_id:colleague}),400);
+  await expectStatus(request('SUPER_ADMIN','/users/' + existingEmployeeUser,'PUT',{employee_id:randomUUID()}),400);
+  await expectStatus(request('SUPER_ADMIN','/users/' + existingEmployeeUser,'PUT',{role:'GA'}),400);
+  const competingUser = randomUUID();
+  await admin`insert into public.users(id,username,email,role,employee_id,is_active,must_change_password)
+    values (${competingUser},${competingUser},${competingUser + '@example.invalid'},'GA',${owner},true,false)`;
+  await expectStatus(request('SUPER_ADMIN','/users/' + existingEmployeeUser,'PUT',{username:randomUUID()}),400);
+  await admin`delete from public.users where id=${competingUser}`;
+  await admin`update public.employees set is_active=false where id=${owner}`;
+  await expectStatus(request('SUPER_ADMIN','/users/' + existingEmployeeUser,'PUT',{username:randomUUID()}),400);
+  await admin`update public.employees set is_active=true where id=${owner}`;
+  await expectStatus(request('SUPER_ADMIN','/users/' + managed.user.id,'PUT',{employee_id:other}),400);
   await expectStatus(request('SUPER_ADMIN', '/users', 'POST', { ...body, username: randomUUID(), email: 'invalid' }), 400);
   await expectStatus(request('SUPER_ADMIN', '/users/' + second.user.id, 'PUT', { password_hash: 'injected' }), 400);
   await expectStatus(request('SUPER_ADMIN', '/users/not-an-id', 'DELETE'), 400);
