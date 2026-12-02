@@ -98,13 +98,16 @@ Migrasi hanya maju. Rollback aman hanya ke rilis yang cocok dengan skema saat in
 
 ## 7. Tes E2E (browser)
 
-`e2e/` berisi tes Playwright yang menjalankan aplikasi lewat browser sungguhan. Saat ini isinya satu alur lengkap: karyawan mengirim TRF, lalu Admin Dept memverifikasi, HOD, HR (dengan lumpsum), dan PM menyetujui, GA mengunggah tiket dan memproses, dan terakhir karyawan melihat status *GA Processed*. Tes ini tidak ikut `pnpm check`, karena butuh stack yang sedang berjalan.
+`e2e/` berisi tes Playwright yang menjalankan aplikasi lewat browser sungguhan. Tes ini tidak ikut `pnpm check`, karena butuh stack yang sedang berjalan. Ada tiga alur:
+- `trf-flow.spec.ts`: karyawan mengirim TRF, lalu Admin Dept memverifikasi, HOD, HR (dengan lumpsum), dan PM menyetujui, GA mengunggah tiket dan memproses, dan terakhir karyawan melihat status *GA Processed*.
+- `trf-revise.spec.ts`: HOD meminta revisi dengan alasan, karyawan melihat alasan itu di halaman Edit, mengubah TRF, lalu mengirim ulang, dan TRF kembali diverifikasi Admin Dept.
+- `early-recall.spec.ts`: HOD membuat dan mengirim Early Recall, HR memvalidasi, PM menyetujui (TRF Travel-In tertaut dibuat otomatis), GA memproses TRF itu dan menandai tiket dipesan, lalu HR mengonfirmasi kepulangan dan OS 11 hari terbentuk.
 
 Menjalankan secara lokal:
 1. Jalankan API dan web (`pnpm dev`) terhadap database berisi seed dummy, yaitu `.dev/dummy-accounts.json` dari `pnpm db:init`.
 2. Sekali saja: `pnpm --filter @trf/e2e exec playwright install chromium`.
 3. `E2E_ACCOUNTS=.dev/dummy-accounts.json pnpm --filter @trf/e2e e2e`. Default `E2E_BASE_URL` adalah `http://localhost:5173`.
 
-Setiap run membuat satu TRF baru, jadi tes bisa diulang di database yang sama.
+Setiap run membuat TRF baru, dan Early Recall memakai periode cuti acak di masa lalu, jadi tes bisa diulang di database yang sama. Pengecualiannya: kalau sebuah run Early Recall gagal di tengah jalan, recall itu masih aktif dan memblokir run berikutnya, karena satu karyawan hanya boleh punya satu Early Recall aktif. Batalkan recall itu dulu.
 
 Di CI, job `containers` menjalankan tes ini terhadap stack container (`http://localhost:8080`), setelah seed dan sebelum uji reset go-live.

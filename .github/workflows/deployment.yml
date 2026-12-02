@@ -69,7 +69,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - name: Browser test of the TRF approval flow (employee to GA)
+      - name: Browser tests (TRF approval, revision, Early Recall to OS)
         shell: bash
         run: |
           set -euo pipefail

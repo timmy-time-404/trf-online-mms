@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { Browser, Page } from '@playwright/test';
+import { expect, type Browser, type Page } from '@playwright/test';
 
 /** Accounts written by the dummy seed (apps/api/src/db/seed.ts). */
 const accounts: Record<string, string> = Object.fromEntries(
@@ -34,3 +34,46 @@ export const cardButton = (page: Page, trfNumber: string, button: string) => pag
   .getByRole('heading', { name: trfNumber })
   .locator(`xpath=ancestor::*[.//button[normalize-space()="${button}"]][1]`)
   .getByRole('button', { name: button, exact: true });
+
+/** Employee fills and submits a new TRF; returns its detail path and number. */
+export async function submitTRF(browser: Browser, remarks: string) {
+  const page = await loginAs(browser, USERS.employee);
+  await page.goto('/trf/new');
+  await page.getByRole('checkbox', { name: 'Business Trip' }).check();
+  const dates = page.locator('input[type="date"]');
+  await dates.nth(0).fill(inDays(30));
+  await dates.nth(1).fill(inDays(33));
+  await page.getByPlaceholder('Tambahkan catatan tambahan jika diperlukan...').fill(remarks);
+  await page.getByRole('button', { name: 'Submit TRF' }).click();
+  await page.getByRole('button', { name: 'Kirim', exact: true }).click();
+  await page.waitForURL(/\/trf\/[0-9a-f-]{36}$/);
+  const number = (await page.getByText(/TRF-\d{8}-\d{4}/).first().textContent())!.match(/TRF-\d{8}-\d{4}/)![0];
+  return { url: new URL(page.url()).pathname, number };
+}
+
+/** Admin Dept approves the verification of `trfNumber`. Waits for the toast, which follows the API commit. */
+export async function verifyYes(browser: Browser, trfNumber: string) {
+  const page = await loginAs(browser, USERS.adminDept);
+  await page.goto('/verify');
+  await cardButton(page, trfNumber, 'Verify Yes').click();
+  const dialog = page.getByRole('dialog', { name: 'Verify TRF' });
+  await dialog.getByPlaceholder('Add any comments (optional)...').fill('E2E: dokumen lengkap');
+  await dialog.getByRole('button', { name: 'Verify Yes' }).click();
+  await expect(page.getByText(`TRF ${trfNumber} berhasil diverifikasi!`)).toBeVisible();
+}
+
+/** GA uploads a ticket for `trfNumber` and completes processing (D4: at least one document). */
+export async function gaProcess(browser: Browser, trfNumber: string) {
+  const page = await loginAs(browser, USERS.ga);
+  await page.goto('/process');
+  await cardButton(page, trfNumber, 'Process').click();
+  const dialog = page.getByRole('dialog', { name: `Process TRF ${trfNumber}` });
+  // Slots are Hotel Voucher, Flight Ticket, Ship Ticket.
+  await dialog.locator('input[type="file"]').nth(1).setInputFiles({
+    name: 'tiket-e2e.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n% E2E ticket\n%%EOF\n'),
+  });
+  await expect(page.getByText('Flight Ticket berhasil diunggah.')).toBeVisible();
+  await dialog.getByPlaceholder('Petunjuk untuk karyawan, misalnya pengambilan tiket dan check-in').fill('E2E: tiket terlampir');
+  await dialog.getByRole('button', { name: 'Complete Processing' }).click();
+  await expect(page.getByText(`TRF ${trfNumber} berhasil diproses.`)).toBeVisible();
+}
