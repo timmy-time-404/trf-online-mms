@@ -42,6 +42,7 @@ import {
   adjustEmployeeOS,
   confirmRosterLeaveStart,
   confirmRosterReturn,
+  confirmRosterSiteIn,
   confirmRosterSiteOut,
   consumeEmployeeOS,
   dispatchRosterOperationsUpdated,
@@ -111,6 +112,8 @@ const ACTION_LABELS: Record<
   RosterAttentionActionCode,
   string
 > = {
+  SITE_IN_CONFIRMATION_REQUIRED:
+    'Kedatangan pertama (Site In) perlu dikonfirmasi',
   RETURN_TO_SITE_CONFIRMATION_REQUIRED:
     'Return to Site perlu dikonfirmasi',
   TRAVEL_OUT_CONFIRMATION_REQUIRED:
@@ -125,6 +128,8 @@ const ACTION_SHORT_LABELS: Record<
   RosterAttentionActionCode,
   string
 > = {
+  SITE_IN_CONFIRMATION_REQUIRED:
+    'Confirm Site In',
   RETURN_TO_SITE_CONFIRMATION_REQUIRED:
     'Confirm Return / D1',
   TRAVEL_OUT_CONFIRMATION_REQUIRED:
@@ -136,6 +141,7 @@ const ACTION_SHORT_LABELS: Record<
 };
 
 const ACTION_ORDER: RosterAttentionActionCode[] = [
+  'SITE_IN_CONFIRMATION_REQUIRED',
   'RETURN_TO_SITE_CONFIRMATION_REQUIRED',
   'TRAVEL_OUT_CONFIRMATION_REQUIRED',
   'POTENTIAL_OVERSTAY',
@@ -157,6 +163,9 @@ const getActionBadgeClass = (
   actionCode: RosterAttentionActionCode,
 ): string => {
   switch (actionCode) {
+    case 'SITE_IN_CONFIRMATION_REQUIRED':
+      return 'border-red-200 bg-red-50 text-red-700';
+
     case 'RETURN_TO_SITE_CONFIRMATION_REQUIRED':
       return 'border-red-200 bg-red-50 text-red-700';
 
@@ -221,6 +230,9 @@ const getMovementDialogTitle = (
   actionCode: RosterAttentionActionCode,
 ): string => {
   switch (actionCode) {
+    case 'SITE_IN_CONFIRMATION_REQUIRED':
+      return 'Konfirmasi Actual Site In';
+
     case 'TRAVEL_OUT_CONFIRMATION_REQUIRED':
       return 'Konfirmasi Actual Leave Start';
 
@@ -240,6 +252,9 @@ const getMovementDateLabel = (
   actionCode: RosterAttentionActionCode,
 ): string => {
   switch (actionCode) {
+    case 'SITE_IN_CONFIRMATION_REQUIRED':
+      return 'Actual Site In';
+
     case 'TRAVEL_OUT_CONFIRMATION_REQUIRED':
       return 'Actual Leave Start';
 
@@ -259,7 +274,8 @@ const shouldShowTrfId = (
   actionCode: RosterAttentionActionCode,
 ): boolean =>
   actionCode !==
-  'TRAVEL_OUT_CONFIRMATION_REQUIRED';
+    'TRAVEL_OUT_CONFIRMATION_REQUIRED' &&
+  actionCode !== 'SITE_IN_CONFIRMATION_REQUIRED';
 
 const getTrfLabel = (
   actionCode: RosterAttentionActionCode,
@@ -675,6 +691,14 @@ const RosterOperationsPage: React.FC = () => {
           await confirmRosterLeaveStart({
             siteCycleId: item.site_cycle_id,
             actualLeaveStart: date,
+            remarks: remarks.trim(),
+          });
+          break;
+
+        case 'SITE_IN_CONFIRMATION_REQUIRED':
+          await confirmRosterSiteIn({
+            siteCycleId: item.site_cycle_id,
+            actualSiteIn: date,
             remarks: remarks.trim(),
           });
           break;

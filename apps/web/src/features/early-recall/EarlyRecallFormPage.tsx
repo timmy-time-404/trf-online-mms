@@ -28,6 +28,7 @@ import {
   useAuthStore,
   useTRFStore,
 } from '@/store';
+import { scopeEarlyRecallEmployees } from './employeeScope';
 
 const calculateInclusiveDays = (
   start?: string,
@@ -286,14 +287,7 @@ const EarlyRecallFormPage: React.FC =
         const department =
           currentUser?.department;
 
-        const scopedEmployees =
-          role === 'HOD'
-            ? employees.filter(
-                (employee) =>
-                  employee.department ===
-                  department,
-              )
-            : employees;
+        const scopedEmployees = scopeEarlyRecallEmployees(employees, role, department);
 
         const normalizedSearch =
           employeeSearch

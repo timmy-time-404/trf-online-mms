@@ -13,6 +13,12 @@ let linkedTrf = '';
 test('HOD drafts an Early Recall for an employee on leave', async ({ browser }) => {
   const page = await loginAs(browser, USERS.hod);
   await page.goto('/early-recall/new');
+  const search = page.getByPlaceholder('Cari Employee ID, nama, department, atau job title...');
+  await search.fill('TEST-EMPLOYEE');
+  await expect(page.getByRole('button', { name: /Dummy EMPLOYEE TEST-EMPLOYEE/ })).toBeVisible();
+  await search.fill('Dummy EMPLOYEE');
+  await expect(page.getByRole('button', { name: /Dummy EMPLOYEE TEST-EMPLOYEE/ })).toBeVisible();
+  await page.screenshot({ path: 'test-results/issue-75-hod-picker.png' });
   await page.getByRole('button', { name: /Dummy EMPLOYEE TEST-EMPLOYEE/ }).click();
   const dates = page.locator('input[type="date"]');
   await dates.nth(0).fill(leave.start);
@@ -22,6 +28,8 @@ test('HOD drafts an Early Recall for an employee on leave', async ({ browser }) 
   await page.getByRole('button', { name: 'Save Draft' }).click();
   await page.waitForURL(/\/early-recall\/[0-9a-f-]{36}$/);
   recallUrl = new URL(page.url()).pathname;
+  await page.goto(`${recallUrl}/edit`);
+  await expect(page.getByText('Dummy EMPLOYEE').first()).toBeVisible();
 });
 
 /** Run an action from "Available Actions" and confirm its dialog (`confirm` defaults to the action's name). */

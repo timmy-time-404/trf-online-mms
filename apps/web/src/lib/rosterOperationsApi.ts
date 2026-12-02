@@ -5,6 +5,7 @@ export const ROSTER_OPERATIONS_UPDATED_EVENT =
   'roster-operations-updated';
 
 export type RosterAttentionActionCode =
+  | 'SITE_IN_CONFIRMATION_REQUIRED'
   | 'RETURN_TO_SITE_CONFIRMATION_REQUIRED'
   | 'TRAVEL_OUT_CONFIRMATION_REQUIRED'
   | 'POTENTIAL_OVERSTAY'
@@ -286,6 +287,7 @@ export interface MyRosterSummaryResponse {
 export interface RosterMutationResponse {
   success: true;
   action:
+    | 'confirm_site_in'
     | 'confirm_site_out'
     | 'confirm_leave_start'
     | 'confirm_return'
@@ -299,6 +301,12 @@ export interface ConfirmSiteOutInput {
   siteCycleId: string;
   actualSiteOut: string;
   siteOutTrfId?: string | null;
+  remarks: string;
+}
+
+export interface ConfirmSiteInInput {
+  siteCycleId: string;
+  actualSiteIn: string;
   remarks: string;
 }
 
@@ -372,6 +380,16 @@ export const adjustEmployeeOS = (
   invokeRosterOperations<RosterMutationResponse>(
     {
       action: 'adjust_os',
+      ...input,
+    },
+  );
+
+export const confirmRosterSiteIn = (
+  input: ConfirmSiteInInput,
+): Promise<RosterMutationResponse> =>
+  invokeRosterOperations<RosterMutationResponse>(
+    {
+      action: 'confirm_site_in',
       ...input,
     },
   );
