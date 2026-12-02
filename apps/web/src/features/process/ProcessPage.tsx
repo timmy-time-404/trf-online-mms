@@ -287,11 +287,12 @@ const ProcessPage: React.FC = () => {
             
             {/* Hotel Voucher */}
             <div className="space-y-2">
-              <label className="text-sm font-medium flex items-center justify-between">
+              <label htmlFor="ga-hotel-voucher" className="text-sm font-medium flex items-center justify-between">
                 <span className="flex items-center gap-2"><Hotel className="w-4 h-4 text-blue-600" /> Hotel Voucher</span>
                 {documents.hotelVoucher && <span className="text-xs text-green-600 font-semibold">Terunggah</span>}
               </label>
               <input
+                id="ga-hotel-voucher"
                 type="file"
                 accept=".pdf,.png,.jpg,.jpeg"
                 onChange={(e) => handleUpload(e, "hotelVoucher")}
@@ -307,11 +308,12 @@ const ProcessPage: React.FC = () => {
 
             {/* Flight Ticket */}
             <div className="space-y-2">
-              <label className="text-sm font-medium flex items-center justify-between">
+              <label htmlFor="ga-flight-ticket" className="text-sm font-medium flex items-center justify-between">
                 <span className="flex items-center gap-2"><Ticket className="w-4 h-4 text-green-600" /> Flight Ticket</span>
                 {documents.flightTicket && <span className="text-xs text-green-600 font-semibold">Terunggah</span>}
               </label>
               <input
+                id="ga-flight-ticket"
                 type="file"
                 accept=".pdf,.png,.jpg,.jpeg"
                 onChange={(e) => handleUpload(e, "flightTicket")}
@@ -327,11 +329,12 @@ const ProcessPage: React.FC = () => {
 
             {/* Ship Ticket */}
             <div className="space-y-2">
-              <label className="text-sm font-medium flex items-center justify-between">
+              <label htmlFor="ga-ship-ticket" className="text-sm font-medium flex items-center justify-between">
                 <span className="flex items-center gap-2"><Ship className="w-4 h-4 text-cyan-600" /> Ship Ticket</span>
                 {documents.shipTicket && <span className="text-xs text-green-600 font-semibold">Terunggah</span>}
               </label>
               <input
+                id="ga-ship-ticket"
                 type="file"
                 accept=".pdf,.png,.jpg,.jpeg"
                 onChange={(e) => handleUpload(e, "shipTicket")}
@@ -347,11 +350,12 @@ const ProcessPage: React.FC = () => {
 
             {/* Ground Info Textarea */}
             <div className="space-y-2">
-              <label className="text-sm font-medium flex items-center gap-2">
+              <label htmlFor="ga-ground-details" className="text-sm font-medium flex items-center gap-2">
                 <Car className="w-4 h-4 text-orange-600" />
                 Ground Transportation Details
               </label>
               <Textarea
+                id="ga-ground-details"
                 placeholder="contoh: Driver Budi menjemput pukul 08.00"
                 value={groundInfo}
                 onChange={(e) => setGroundInfo(e.target.value)}
@@ -362,11 +366,12 @@ const ProcessPage: React.FC = () => {
 
             {/* Remarks to Employee */}
             <div className="space-y-2">
-              <label className="text-sm font-medium flex items-center gap-2">
+              <label htmlFor="ga-message-to-employee" className="text-sm font-medium flex items-center gap-2">
                 <Send className="w-4 h-4 text-indigo-600" />
                 Message to Employee
               </label>
               <Textarea
+                id="ga-message-to-employee"
                 placeholder="Petunjuk untuk karyawan, misalnya pengambilan tiket dan check-in"
                 value={remarksToEmployee}
                 onChange={(e) => setRemarksToEmployee(e.target.value)}
