@@ -9,6 +9,11 @@ export const find = async (sql: Connection, id: string, lock = false) => {
   const [row] = await sql`select ${sql(publicColumns)} from public.users where id=${id} ${lock ? sql`for update` : sql``}`;
   return row;
 };
+export const employeeMapping = async (sql: Connection, employeeId: string, userId: string) => {
+  const [employee] = await sql`select id,user_id,is_active from public.employees where id=${employeeId}`;
+  const [claim] = await sql`select id from public.users where employee_id=${employeeId} and id<>${userId} limit 1`;
+  return { employee, claim };
+};
 export const insert = async (sql: Connection, input: z.output<typeof userInput>, passwordHash: string) => {
   const [row] = await sql`insert into public.users ${sql({ username: input.username, email: input.email,
     role: input.role, department: input.department ?? null, employee_id: input.employee_id ?? null,

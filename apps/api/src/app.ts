@@ -36,11 +36,18 @@ export const createApp = (database?: ReturnType<typeof openDatabase>, origin?: s
 
   app.get('/health', (c) => c.json({ status: 'ok' }));
   if (origin) app.route('/client-errors', createClientErrorRoutes(origin));
-  // Readiness: the API can reach PostgreSQL. `/health` stays a cheap liveness probe for the container.
+  // Readiness uses the same restricted runtime role as business requests. A connection alone
+  // cannot detect missing auth/TRF grants or columns after a migration.
   if (database) app.get('/health/ready', async (c) => {
     let timer: NodeJS.Timeout | undefined;
     try {
-      await Promise.race([database`select 1`, new Promise((_, reject) => {
+      const probe = async () => {
+        await database`select 1`;
+        await database`select id, username, password_hash, role, is_active from public.users limit 0`;
+        await database`select user_id, token_hash, expires_at, revoked_at from public.app_sessions limit 0`;
+        await database`select id, employee_id, status, version from public.trfs limit 0`;
+      };
+      await Promise.race([probe(), new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error('timeout')), 2000);
       })]);
       return c.json({ status: 'ok' });

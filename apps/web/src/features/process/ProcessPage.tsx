@@ -34,7 +34,7 @@ import {
   Edit
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiRequest } from '@/api/client';
+import { apiRequest, ApiError } from '@/api/client';
 
 /** Labels shown to GA; the keys are the API document slots. */
 const DOCUMENT_LABELS: Record<string, string> = {
@@ -52,6 +52,7 @@ const ProcessPage: React.FC = () => {
   const [selectedTRF, setSelectedTRF] = useState<TRF | null>(null);
   const [processDialogOpen, setProcessDialogOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [openingTRFId, setOpeningTRFId] = useState<string | null>(null);
   
   // State dengan tipe data yang sangat spesifik
   const [documents, setDocuments] = useState<Record<string, {name: string, url: string, path?: string}>>({});
@@ -66,38 +67,39 @@ const ProcessPage: React.FC = () => {
   /* =========================================================================
      ✅ LOGIC PARSING SUPER AMAN (100% BEBAS ANY)
   ========================================================================= */
-  const handleProcessClick = (trf: TRF) => {
-    setSelectedTRF(trf);
+  const handleProcessClick = async (trf: TRF) => {
+    setOpeningTRFId(trf.id);
+    try {
+      // The list may predate an upload or another user's edit. Open from the server snapshot.
+      const current = await apiRequest<TRF>(`/trfs/${encodeURIComponent(trf.id)}`);
+      setSelectedTRF(current);
     
-    // Ganti any menjadi unknown agar linter diam
-    const rawDocs = (trf.gaDocuments as unknown) as Record<string, unknown> || {};
-    
-    const parsedDocs: Record<string, { name: string; url: string; path?: string }> = {};
-    let parsedGroundInfo = '';
+      const rawDocs = (current.gaDocuments as Record<string, unknown> | undefined) ?? {};
+      const parsedDocs: Record<string, { name: string; url: string; path?: string }> = {};
+      let parsedGroundInfo = '';
 
-    // Filter dan ekstrak data dengan Type-Guard ketat
-    Object.entries(rawDocs).forEach(([key, value]) => {
-      if (key === 'groundInfo') {
-        parsedGroundInfo = typeof value === 'string' ? value : '';
-      } else if (
-        value !== null && 
-        typeof value === 'object' && 
-        'url' in value // Pastikan object ini punya property 'url'
-      ) {
-        // Karena sudah di-cek di atas, cast ini dijamin aman oleh TypeScript
-        const docValue = value as Record<string, unknown>; 
-        parsedDocs[key] = {
-          name: String(docValue.name || 'Document'),
-          url: String(docValue.url),
-          path: typeof docValue.path === 'string' ? docValue.path : undefined,
-        };
-      }
-    });
+      Object.entries(rawDocs).forEach(([key, value]) => {
+        if (key === 'groundInfo') {
+          parsedGroundInfo = typeof value === 'string' ? value : '';
+        } else if (value !== null && typeof value === 'object' && 'url' in value) {
+          const docValue = value as Record<string, unknown>;
+          parsedDocs[key] = {
+            name: String(docValue.name || 'Document'),
+            url: String(docValue.url),
+            path: typeof docValue.path === 'string' ? docValue.path : undefined,
+          };
+        }
+      });
 
-    setDocuments(parsedDocs);
-    setGroundInfo(parsedGroundInfo);
-    setRemarksToEmployee('');
-    setProcessDialogOpen(true);
+      setDocuments(parsedDocs);
+      setGroundInfo(parsedGroundInfo);
+      setRemarksToEmployee('');
+      setProcessDialogOpen(true);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Gagal memuat TRF.');
+    } finally {
+      setOpeningTRFId(null);
+    }
   };
 
   // Uploaded files live on the server; the response is the TRF with its new version.
@@ -127,7 +129,9 @@ const ProcessPage: React.FC = () => {
       applyDocuments(updated);
       toast.success(`${label} berhasil diunggah.`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : `Gagal mengunggah ${label}.`);
+      toast.error(err instanceof ApiError && err.status === 409
+        ? 'Data sudah diubah orang lain, muat ulang sebelum mengunggah lagi.'
+        : err instanceof Error ? err.message : `Gagal mengunggah ${label}.`);
     } finally {
       setIsUploading(false);
       e.target.value = '';
@@ -162,7 +166,9 @@ const ProcessPage: React.FC = () => {
       setProcessDialogOpen(false);
       setSelectedTRF(null);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Gagal memproses TRF.');
+      toast.error(error instanceof ApiError && error.status === 409
+        ? 'Data sudah diubah orang lain, muat ulang sebelum memproses TRF.'
+        : error instanceof Error ? error.message : 'Gagal memproses TRF.');
     }
   };
 
@@ -259,8 +265,8 @@ const ProcessPage: React.FC = () => {
                     >
                       <Edit className="w-4 h-4 mr-1" /> Edit TRF
                     </Button>
-                    <Button size="sm" className="bg-green-600 hover:bg-green-700" onClick={() => handleProcessClick(trf)}>
-                      <Plane className="w-4 h-4 mr-1" /> Process
+                    <Button size="sm" className="bg-green-600 hover:bg-green-700" onClick={() => handleProcessClick(trf)} disabled={openingTRFId !== null}>
+                      {openingTRFId === trf.id ? <Loader2 className="w-4 h-4 mr-1 animate-spin motion-reduce:animate-none" /> : <Plane className="w-4 h-4 mr-1" />} Process
                     </Button>
                   </div>
                 </div>

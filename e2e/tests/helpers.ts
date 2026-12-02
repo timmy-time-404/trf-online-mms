@@ -63,7 +63,7 @@ export async function verifyYes(browser: Browser, trfNumber: string) {
 }
 
 /** GA uploads a ticket for `trfNumber` and completes processing (D4: at least one document). */
-export async function gaProcess(browser: Browser, trfNumber: string) {
+export async function gaProcess(browser: Browser, trfNumber: string, reopenAfterUpload = false) {
   const page = await loginAs(browser, USERS.ga);
   await page.goto('/process');
   await cardButton(page, trfNumber, 'Process').click();
@@ -73,6 +73,22 @@ export async function gaProcess(browser: Browser, trfNumber: string) {
     name: 'tiket-e2e.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n% E2E ticket\n%%EOF\n'),
   });
   await expect(page.getByText('Flight Ticket berhasil diunggah.')).toBeVisible();
+  if (reopenAfterUpload) {
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await cardButton(page, trfNumber, 'Process').click();
+    await expect(dialog.getByText('tiket-e2e.pdf', { exact: false })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await cardButton(page, trfNumber, 'Process').click();
+    await expect(dialog.getByText('tiket-e2e.pdf', { exact: false })).toBeVisible();
+    await dialog.locator('input[type="file"]').nth(1).setInputFiles({
+      name: 'tiket-pengganti-e2e.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n% E2E replacement\n%%EOF\n'),
+    });
+    await expect(dialog.getByText('tiket-pengganti-e2e.pdf', { exact: false })).toBeVisible();
+    await page.screenshot({ path: 'test-results/ga-document-reopen.png' });
+    await dialog.getByRole('button', { name: 'Cancel' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('button', { name: 'Complete Processing' })).toBeFocused();
+  }
   await dialog.getByPlaceholder('Petunjuk untuk karyawan, misalnya pengambilan tiket dan check-in').fill('E2E: tiket terlampir');
   await dialog.getByRole('button', { name: 'Complete Processing' }).click();
   await expect(page.getByText(`TRF ${trfNumber} berhasil diproses.`)).toBeVisible();
