@@ -79,13 +79,15 @@ const AccommodationCard: React.FC<EntryCardProps> = ({
   onChange,
   onRemove,
 }) => {
+  const fieldId = React.useId();
+  const headingId = `${fieldId}-heading`;
   return (
     <div className="space-y-4 rounded-xl border border-gray-200 bg-gray-50/40 p-4">
 
       {/* Header */}
       <div className="flex items-center justify-between">
 
-        <span className="text-sm font-semibold text-gray-700">
+        <span id={headingId} className="text-sm font-semibold text-gray-700">
           Accommodation #{index + 1}
         </span>
 
@@ -108,7 +110,7 @@ const AccommodationCard: React.FC<EntryCardProps> = ({
       {/* Accommodation Arrangement */}
       <div className="space-y-1.5">
 
-        <Label>Accommodation Arrangement</Label>
+        <Label id={`${fieldId}-arrangement-label`} htmlFor={`${fieldId}-arrangement`}>Accommodation Arrangement</Label>
 
         <Select
           value={entry.hotelName}
@@ -122,7 +124,7 @@ const AccommodationCard: React.FC<EntryCardProps> = ({
           disabled={disabled}
         >
 
-          <SelectTrigger className="w-full bg-white">
+          <SelectTrigger id={`${fieldId}-arrangement`} aria-labelledby={`${headingId} ${fieldId}-arrangement-label`} className="w-full bg-white">
             <SelectValue placeholder="Pilih pengaturan akomodasi" />
           </SelectTrigger>
 
@@ -149,13 +151,15 @@ const AccommodationCard: React.FC<EntryCardProps> = ({
         {/* Check-in */}
         <div className="space-y-1.5">
 
-          <Label>Check-in Date</Label>
+          <Label id={`${fieldId}-checkin-label`} htmlFor={`${fieldId}-checkin`}>Check-in Date</Label>
 
           <div className="relative">
 
             <Calendar className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
 
             <Input
+              id={`${fieldId}-checkin`}
+              aria-labelledby={`${headingId} ${fieldId}-checkin-label`}
               type="date"
               value={entry.checkInDate}
               onChange={(event) =>
@@ -177,13 +181,15 @@ const AccommodationCard: React.FC<EntryCardProps> = ({
         {/* Check-out */}
         <div className="space-y-1.5">
 
-          <Label>Check-out Date</Label>
+          <Label id={`${fieldId}-checkout-label`} htmlFor={`${fieldId}-checkout`}>Check-out Date</Label>
 
           <div className="relative">
 
             <Calendar className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
 
             <Input
+              id={`${fieldId}-checkout`}
+              aria-labelledby={`${headingId} ${fieldId}-checkout-label`}
               type="date"
               value={entry.checkOutDate}
               onChange={(event) =>
@@ -208,9 +214,11 @@ const AccommodationCard: React.FC<EntryCardProps> = ({
       {/* Remarks */}
       <div className="space-y-1.5">
 
-        <Label>Remarks</Label>
+        <Label id={`${fieldId}-remarks-label`} htmlFor={`${fieldId}-remarks`}>Remarks</Label>
 
         <Textarea
+          id={`${fieldId}-remarks`}
+          aria-labelledby={`${headingId} ${fieldId}-remarks-label`}
           placeholder="Special requests or additional information..."
           value={entry.remarks ?? ''}
           onChange={(event) =>
@@ -311,11 +319,11 @@ const AccommodationSection: React.FC<
       {/* Header */}
       <CardHeader className="pb-4">
 
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
 
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
 
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-50">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-50">
               <Hotel className="h-5 w-5 text-indigo-600" />
             </div>
 
@@ -341,7 +349,7 @@ const AccommodationSection: React.FC<
               variant="outline"
               size="sm"
               onClick={handleAdd}
-              className="gap-1.5 border-indigo-300 text-indigo-700 hover:border-indigo-400 hover:bg-indigo-50"
+              className="max-w-full gap-1.5 border-indigo-300 text-indigo-700 hover:border-indigo-400 hover:bg-indigo-50"
             >
 
               <Plus className="h-4 w-4" />

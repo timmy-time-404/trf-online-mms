@@ -32,6 +32,7 @@ interface TravelPurposeSectionProps {
   entries  : TravelPurposeEntry[];
   onChange : (entries: TravelPurposeEntry[]) => void;
   disabled?: boolean;
+  lockedPurpose?: boolean;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -42,9 +43,12 @@ const EntryCard: React.FC<{
   index    : number;
   canRemove: boolean;
   disabled?: boolean;
+  lockedPurpose?: boolean;
   onChange : (id: string, field: keyof TravelPurposeEntry, value: string) => void;
   onRemove : (id: string) => void;
-}> = ({ entry, index, canRemove, disabled, onChange, onRemove }) => {
+}> = ({ entry, index, canRemove, disabled, lockedPurpose, onChange, onRemove }) => {
+  const fieldId = React.useId();
+  const headingId = `${fieldId}-heading`;
   // Parse selected purposes dari field travelPurpose
   const selectedPurposes = parsePurposes(entry.travelPurpose);
 
@@ -60,10 +64,10 @@ const EntryCard: React.FC<{
     <div className="border border-gray-200 rounded-xl p-4 space-y-4 bg-gray-50/40">
       {/* Header */}
       <div className="flex items-center justify-between">
-        <span className="text-sm font-semibold text-gray-700">
+        <span id={headingId} className="text-sm font-semibold text-gray-700">
           Travel Purpose #{index + 1}
         </span>
-        {canRemove && !disabled && (
+        {canRemove && !disabled && !lockedPurpose && (
           <Button
             type="button" variant="ghost" size="sm"
             onClick={() => onRemove(entry.id)}
@@ -78,11 +82,13 @@ const EntryCard: React.FC<{
       <div className="space-y-2">
         <Label>
           Travel Purpose <span className="text-red-500">*</span>
-          <span className="text-xs text-gray-400 font-normal ml-2">
+          {!lockedPurpose && <span className="text-xs text-gray-400 font-normal ml-2">
             (pilih satu atau lebih)
-          </span>
+          </span>}
         </Label>
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-x-4 gap-y-2.5 p-3 border border-gray-200 rounded-lg bg-white">
+        {lockedPurpose ? (
+          <p className="rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-700">Early Recall (ditetapkan oleh sistem)</p>
+        ) : <div className="grid grid-cols-2 md:grid-cols-3 gap-x-4 gap-y-2.5 p-3 border border-gray-200 rounded-lg bg-white">
           {TRAVEL_PURPOSE_OPTIONS.map(opt => (
             <label
               key={opt.key}
@@ -92,7 +98,7 @@ const EntryCard: React.FC<{
               `}
             >
               <Checkbox
-                aria-label={opt.label}
+                aria-label={`${opt.label}, Travel Purpose #${index + 1}`}
                 checked={selectedPurposes.includes(opt.key)}
                 onCheckedChange={() => !disabled && togglePurpose(opt.key)}
                 disabled={disabled}
@@ -101,10 +107,10 @@ const EntryCard: React.FC<{
               <span className="leading-tight">{opt.label}</span>
             </label>
           ))}
-        </div>
+        </div>}
 
         {/* Badge ringkasan yang dipilih */}
-        {selectedPurposes.length > 0 && (
+        {!lockedPurpose && selectedPurposes.length > 0 && (
           <div className="flex flex-wrap gap-1.5 pt-1">
             {selectedPurposes.map(key => {
               const opt = TRAVEL_PURPOSE_OPTIONS.find(o => o.key === key);
@@ -125,10 +131,13 @@ const EntryCard: React.FC<{
       {/* Dates */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="space-y-1.5">
-          <Label>Start Date <span className="text-red-500">*</span></Label>
+          <Label id={`${fieldId}-start-label`} htmlFor={`${fieldId}-start`}>Start Date <span className="text-red-500">*</span></Label>
           <div className="relative">
             <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
             <Input
+              id={`${fieldId}-start`}
+              aria-labelledby={`${headingId} ${fieldId}-start-label`}
+              required
               type="date"
               value={entry.startDate}
               onChange={e => onChange(entry.id, 'startDate', e.target.value)}
@@ -138,10 +147,13 @@ const EntryCard: React.FC<{
           </div>
         </div>
         <div className="space-y-1.5">
-          <Label>End Date <span className="text-red-500">*</span></Label>
+          <Label id={`${fieldId}-end-label`} htmlFor={`${fieldId}-end`}>End Date <span className="text-red-500">*</span></Label>
           <div className="relative">
             <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
             <Input
+              id={`${fieldId}-end`}
+              aria-labelledby={`${headingId} ${fieldId}-end-label`}
+              required
               type="date"
               value={entry.endDate}
               onChange={e => onChange(entry.id, 'endDate', e.target.value)}
@@ -155,8 +167,11 @@ const EntryCard: React.FC<{
 
       {/* Remarks */}
       <div className="space-y-1.5">
-        <Label>Remarks / Catatan *</Label>
+        <Label id={`${fieldId}-remarks-label`} htmlFor={`${fieldId}-remarks`}>Remarks / Catatan *</Label>
         <Textarea
+          id={`${fieldId}-remarks`}
+          aria-labelledby={`${headingId} ${fieldId}-remarks-label`}
+          required
           placeholder="Tambahkan catatan tambahan jika diperlukan..."
           value={entry.purposeRemarks ?? ''}
           onChange={e => onChange(entry.id, 'purposeRemarks', e.target.value)}
@@ -176,6 +191,7 @@ const TravelPurposeSection: React.FC<TravelPurposeSectionProps> = ({
   entries,
   onChange,
   disabled = false,
+  lockedPurpose = false,
 }) => {
   const handleChange = (id: string, field: keyof TravelPurposeEntry, value: string) =>
     onChange(entries.map(e => e.id === id ? { ...e, [field]: value } : e));
@@ -183,18 +199,18 @@ const TravelPurposeSection: React.FC<TravelPurposeSectionProps> = ({
   return (
     <Card className="border shadow-sm">
       <CardHeader className="pb-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-green-50 rounded-lg flex items-center justify-center">
+        <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="w-10 h-10 shrink-0 bg-green-50 rounded-lg flex items-center justify-center">
               <Target className="w-5 h-5 text-green-600" />
             </div>
             <div>
               <CardTitle className="text-lg">Travel Purpose</CardTitle>
-              <p className="text-sm text-gray-500">Pilih tujuan perjalanan (bisa lebih dari 1)</p>
+              <p className="text-sm text-gray-500">{lockedPurpose ? 'Tujuan Early Recall ditetapkan oleh sistem' : 'Pilih tujuan perjalanan (bisa lebih dari 1)'}</p>
             </div>
           </div>
 
-          {!disabled && (
+          {!disabled && !lockedPurpose && (
             <Button
               type="button" variant="outline" size="sm"
               onClick={() => onChange([...entries, createEmptyPurposeEntry()])}
@@ -223,6 +239,7 @@ const TravelPurposeSection: React.FC<TravelPurposeSectionProps> = ({
             index={idx}
             canRemove={entries.length > 1}
             disabled={disabled}
+            lockedPurpose={lockedPurpose}
             onChange={handleChange}
             onRemove={id => onChange(entries.filter(e => e.id !== id))}
           />

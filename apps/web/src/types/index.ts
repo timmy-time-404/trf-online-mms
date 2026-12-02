@@ -204,6 +204,7 @@ export interface TRF {
   adminDeptVerify?: AdminDeptVerify;
   /** Reason given by whoever sent the TRF back (only while NEEDS_REVISION). */
   revisionNote?: string;
+  cancellation?: { reason?: string; actorName?: string; cancelledAt?: string } | null;
   parallelApproval?: ParallelApproval;
   pmApproval?: PMApproval;
   gaProcess?: GAProcess;
@@ -218,6 +219,7 @@ export interface TRF {
 
   // Timestamps
   submittedAt?: string;
+  urgencyReferenceDate?: string;
   createdAt: string;
   updatedAt: string;
 }

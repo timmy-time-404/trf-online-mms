@@ -69,14 +69,14 @@ Detail aturan review ada di `CONTRIBUTING.md`, dan pola kode backend di `docs/ba
 | Kejadian | Yang berjalan |
 |---|---|
 | PR ke `dev` atau `main` | `Checks` (lint, typecheck, tes, build), `Deployment foundation` (migrasi + seluruh tes integrasi di Docker), `PR title` |
-| Push ke `main` | Workflow **Deploy**: `pnpm check`, lalu **menunggu approval** di environment `production`, lalu rilis ke VPS lewat `deploy/release.sh`, lalu health check publik |
+| Push ke `main` | Workflow **Deploy**: `pnpm check`, lalu **menunggu approval** di environment `production`, lalu rilis ke VPS lewat `deploy/release.sh`, lalu readiness database publik |
 | Manual (Actions → Deploy → Run workflow → isi `rollback_to`) | Rollback ke tag rilis sebelumnya |
 
 Setiap rilis otomatis:
 
 1. Membuat backup database (`/opt/trf-dev/backups`, 5 terakhir disimpan).
 2. Mengganti source, build image, migrasi, dan restart.
-3. **Kembali otomatis ke rilis sebelumnya** kalau health check gagal.
+3. **Kembali otomatis ke image sebelumnya** kalau readiness database gagal. Migrasi tidak dibalik.
 
 Migrasi hanya maju. Rollback aman hanya ke rilis yang cocok dengan skema saat ini.
 

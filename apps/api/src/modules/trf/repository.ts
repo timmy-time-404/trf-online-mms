@@ -39,6 +39,18 @@ export const findRow = async (sql: Connection, id: string, lock = false) => {
     ${lock ? sql`for update of t` : sql``}`;
   return row;
 };
+export const findCancellation = async (sql: Connection, id: string) => {
+  const [row] = await sql<{ reason: string | null; actor_name: string | null; cancelled_at: Date }[]>`
+    select h.remarks as reason, h.changed_by_name as actor_name, h.changed_at as cancelled_at
+    from public.status_history h
+    where h.trf_id=${id} and h.new_status='CANCELLED'
+    order by h.changed_at desc,h.id desc limit 1`;
+  return row ? {
+    reason: row.reason ?? undefined,
+    actorName: row.actor_name ?? undefined,
+    cancelledAt: row.cancelled_at,
+  } : undefined;
+};
 export const findByIdempotencyKey = async (sql: Connection, employeeId: string, key: string) => {
   const [row] = await sql<{ id: string }[]>`select id from public.trfs where employee_id=${employeeId} and idempotency_key=${key}`;
   return row;
@@ -67,7 +79,7 @@ export const insertRow = async (sql: Connection, input: Partial<CreateTRF>, depa
 };
 export const changeRow = async (sql: Connection, row: TrfRow, input: Partial<CreateTRF>, resubmit: boolean) => {
   const payload = { ...fields(sql, input), updated_at: new Date(),
-    ...(resubmit ? { status: 'SUBMITTED', submitted_at: new Date() } : {}) };
+    ...(resubmit ? { status: 'SUBMITTED', submitted_at: new Date(), urgency_reference_date: null } : {}) };
   const [changed] = await sql<TrfRow[]>`update public.trfs set ${sql(payload)}
     where id=${row.id} and version=${row.version} and status=${row.status} and employee_id=${row.employee_id} returning *`;
   return changed;
@@ -86,9 +98,11 @@ export function employeeDTO(row: postgres.Row) {
     dateOfHire: row.join_date, employeeLevel: row.employee_level ?? undefined };
 }
 export function trfDTO(row: TrfRow) {
+  const urgencyReferenceDate = row.urgency_reference_date ? businessDate(new Date(row.urgency_reference_date))
+    : row.submitted_at ? businessDate(new Date(row.submitted_at)) : businessDate();
   return { id: row.id, trfNumber: row.trf_number, employeeId: row.employee_id,
     version: row.version, etag: `"${row.version}"`, lateSubmissionReason: row.late_submission_reason ?? undefined,
-    urgent: isUrgent(row.purpose_entries?.[0]?.startDate ?? row.start_date,row.submitted_at ? businessDate(new Date(row.submitted_at)) : businessDate()),
+    urgent: isUrgent(row.purpose_entries?.[0]?.startDate ?? row.start_date,urgencyReferenceDate), urgencyReferenceDate,
     employee: row.employee ? employeeDTO(row.employee) : undefined, department: row.department,
     travelPurpose: row.travel_purpose, startDate: row.start_date ?? '', endDate: row.end_date ?? '',
     purposeRemarks: row.purpose_remarks ?? undefined, status: row.status,

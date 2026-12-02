@@ -5,6 +5,9 @@ import type { Connection, TrfRow } from './repository.ts';
 export const activeApprovers = (sql: Connection) => sql<{ role: string; department: string | null }[]>`
   select role,department from public.users where is_active is distinct from false`;
 
+export const hasLinkedRecall = async (sql: Connection, trfId: string) =>
+  (await sql`select 1 from public.early_recall_requests where linked_trf_id=${trfId} limit 1`).length > 0;
+
 export const saveWorkflow = async (sql: Connection, row: TrfRow, payload: Record<string, postgres.SerializableParameter>) => {
   const [changed] = await sql<TrfRow[]>`update public.trfs set ${sql(payload)}
     where id=${row.id} and version=${row.version} and status=${row.status} returning *`;

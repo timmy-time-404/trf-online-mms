@@ -206,6 +206,9 @@ const ArrangementItem: React.FC<ArrangementItemProps> = ({
   removeArrangement,
 }) => {
   const isTravelIn = arrangement.travelType === 'TRAVEL_IN';
+  const fieldId = React.useId();
+  const headingId = `${fieldId}-heading`;
+  const segmentLabel = `${isTravelIn ? 'Travel In' : 'Travel Out'} #${index + 1}`;
   const isBySiteService =
     arrangement.arrangementType === 'BY_SITE_SERVICE';
 
@@ -413,12 +416,13 @@ const ArrangementItem: React.FC<ArrangementItemProps> = ({
           </div>
 
           <span
+            id={headingId}
             className={cn(
               'font-medium',
               isTravelIn ? 'text-blue-700' : 'text-green-700',
             )}
           >
-            {isTravelIn ? 'Travel In' : 'Travel Out'} #{index + 1}
+            {segmentLabel}
           </span>
         </div>
 
@@ -444,7 +448,8 @@ const ArrangementItem: React.FC<ArrangementItemProps> = ({
           <label className="flex cursor-pointer items-center gap-2 text-sm">
             <input
               type="radio"
-              name={`arrangement-type-${index}`}
+              name={`${fieldId}-arrangement-type`}
+              aria-label={`${segmentLabel}, By Site Service`}
               checked={isBySiteService}
               onChange={() =>
                 handleArrangementTypeChange('BY_SITE_SERVICE')
@@ -458,7 +463,8 @@ const ArrangementItem: React.FC<ArrangementItemProps> = ({
           <label className="flex cursor-pointer items-center gap-2 text-sm">
             <input
               type="radio"
-              name={`arrangement-type-${index}`}
+              name={`${fieldId}-arrangement-type`}
+              aria-label={`${segmentLabel}, Self Arrangement`}
               checked={
                 arrangement.arrangementType === 'SELF_ARRANGEMENT'
               }
@@ -486,6 +492,7 @@ const ArrangementItem: React.FC<ArrangementItemProps> = ({
                 <button
                   key={type}
                   type="button"
+                  aria-label={`${segmentLabel}, ${label}`}
                   disabled={disabled}
                   onClick={() => handleTransportationChange(type)}
                   className={cn(
@@ -505,8 +512,10 @@ const ArrangementItem: React.FC<ArrangementItemProps> = ({
       )}
 
       <div className="space-y-2">
-        <Label>Travel Date</Label>
+        <Label id={`${fieldId}-date-label`} htmlFor={`${fieldId}-date`}>Travel Date</Label>
         <Input
+          id={`${fieldId}-date`}
+          aria-labelledby={`${headingId} ${fieldId}-date-label`}
           type="date"
           value={arrangement.travelDate}
           onChange={(event) =>
@@ -522,10 +531,12 @@ const ArrangementItem: React.FC<ArrangementItemProps> = ({
       {isBySiteService && (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div className="space-y-2" ref={fromRef}>
-            <Label>From</Label>
+            <Label id={`${fieldId}-from-label`} htmlFor={`${fieldId}-from`}>From</Label>
 
             <div className="relative">
               <input
+                id={`${fieldId}-from`}
+                aria-labelledby={`${headingId} ${fieldId}-from-label`}
                 disabled={disabled}
                 value={fromQuery}
                 onFocus={() => void searchLocation(fromQuery, 'from')}
@@ -554,10 +565,12 @@ const ArrangementItem: React.FC<ArrangementItemProps> = ({
           </div>
 
           <div className="space-y-2" ref={toRef}>
-            <Label>To</Label>
+            <Label id={`${fieldId}-to-label`} htmlFor={`${fieldId}-to`}>To</Label>
 
             <div className="relative">
               <input
+                id={`${fieldId}-to`}
+                aria-labelledby={`${headingId} ${fieldId}-to-label`}
                 disabled={disabled}
                 value={toQuery}
                 onFocus={() => void searchLocation(toQuery, 'to')}
@@ -591,7 +604,8 @@ const ArrangementItem: React.FC<ArrangementItemProps> = ({
         <div className="space-y-3 pt-2">
           <div className="flex items-center space-x-2">
             <Checkbox
-              id={`special-${index}`}
+              id={`${fieldId}-special`}
+              aria-labelledby={`${headingId} ${fieldId}-special-label`}
               checked={arrangement.specialArrangement}
               onCheckedChange={(checked) =>
                 updateArrangement(index, {
@@ -604,7 +618,8 @@ const ArrangementItem: React.FC<ArrangementItemProps> = ({
             />
 
             <Label
-              htmlFor={`special-${index}`}
+              id={`${fieldId}-special-label`}
+              htmlFor={`${fieldId}-special`}
               className="cursor-pointer text-sm font-normal"
             >
               Special Arrangement Required
@@ -613,8 +628,10 @@ const ArrangementItem: React.FC<ArrangementItemProps> = ({
 
           {arrangement.specialArrangement && (
             <div className="space-y-2">
-              <Label>Justification</Label>
+              <Label id={`${fieldId}-justification-label`} htmlFor={`${fieldId}-justification`}>Justification</Label>
               <Textarea
+                id={`${fieldId}-justification`}
+                aria-labelledby={`${headingId} ${fieldId}-justification-label`}
                 placeholder="Jelaskan alasan perlunya pengaturan khusus..."
                 value={arrangement.justification || ''}
                 onChange={(event) =>
@@ -632,10 +649,12 @@ const ArrangementItem: React.FC<ArrangementItemProps> = ({
       )}
 
       <div className="space-y-2">
-        <Label>
+        <Label id={`${fieldId}-notes-label`} htmlFor={`${fieldId}-notes`}>
           {isBySiteService ? 'Notes' : 'Self Arrangement Notes'}
         </Label>
         <Textarea
+          id={`${fieldId}-notes`}
+          aria-labelledby={`${headingId} ${fieldId}-notes-label`}
           placeholder={
             isBySiteService
               ? 'Additional notes...'

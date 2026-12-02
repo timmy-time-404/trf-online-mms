@@ -114,8 +114,10 @@ try {
   }
   assert.equal(transitions, 25);
   const resubmit = await fixture('NEEDS_REVISION');
+  await admin`update public.trfs set urgency_reference_date=current_date-1 where id=${resubmit}`;
   await expectStatus(request('EMPLOYEE', resubmit, 'resubmit'), 200);
   await assertMutation(resubmit, 'SUBMITTED', 'EMPLOYEE');
+  assert.equal((await admin`select urgency_reference_date from public.trfs where id=${resubmit}`)[0]?.urgency_reference_date,null);
   const no = await fixture('SUBMITTED');
   await expectStatus(request('ADMIN_DEPT', no, 'verify', { decision: 'NO' }), 200);
   assert.equal((await assertMutation(no, 'NEEDS_REVISION', 'ADMIN_DEPT')).admin_dept_verify.verified, false);
@@ -159,8 +161,22 @@ try {
     const [saved] = await admin`select start_date::text,late_submission_reason from public.trfs where id=${id}`;
     assert.equal(saved?.start_date,addDays(businessDate(),5));
     assert.equal(saved?.late_submission_reason,null);
-    if (role === 'GA') await expectStatus(request(role,id,'edit-approve',{
-      updates:{startDate:addDays(businessDate(),4)},note:'Changed date'}),400);
+    if (role === 'GA') {
+      await expectStatus(request(role,id,'edit-approve',{
+        updates:{startDate:addDays(businessDate(),4)},note:'Changed date'}),400);
+      const shifted = await expectStatus(request(role,id,'edit-approve',{
+        updates:{startDate:addDays(businessDate(),4),lateSubmissionReason:'Changed trip date'},note:'Changed date'}),200);
+      assert.equal((await shifted.json() as {urgent:boolean}).urgent,true,'Changed-date validation and DTO use the same date');
+      const [afterShift] = await admin`select submitted_at,urgency_reference_date::text as reference from public.trfs where id=${id}`;
+      assert.equal(afterShift?.reference,businessDate());
+      assert.ok(new Date(afterShift!.submitted_at).getTime()<Date.now()-14*86_400_000,'Approver edits preserve the actual submission time');
+      const reviewedAgain = await expectStatus(request(role,id,'edit-approve',{
+        updates:{purposeRemarks:'Reviewed again after date change'},note:'Keep stored urgency basis'}),200);
+      assert.equal((await reviewedAgain.json() as {urgent:boolean}).urgent,true);
+      const [afterReview] = await admin`select submitted_at,urgency_reference_date::text as reference from public.trfs where id=${id}`;
+      assert.equal(afterReview?.reference,afterShift?.reference);
+      assert.equal(new Date(afterReview!.submitted_at).getTime(),new Date(afterShift!.submitted_at).getTime());
+    }
   }
   await expectStatus(request('HR', await fixture('HOD_APPROVED'), 'edit-approve', { updates: edits }), 400);
   await expectStatus(request('GA', await fixture('PM_APPROVED'), 'edit-approve', { updates: { status: 'GA_PROCESSED' } }), 400);

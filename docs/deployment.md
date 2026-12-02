@@ -124,6 +124,11 @@ ssh -N -L 8080:127.0.0.1:8080 <operator>@177.202.249.54
 Buka `http://127.0.0.1:8080` melalui tunnel. Endpoint API adalah
 `http://127.0.0.1:8080/api/health`. Respons ini adalah liveness proses API,
 bukan pemeriksaan koneksi database maupun kesiapan fitur.
+Setelah overlay autentikasi aktif, gunakan `/api/health/ready` sebagai gerbang
+rilis. Endpoint itu menjalankan query singkat memakai role runtime API pada tabel
+`users`, `app_sessions`, dan `trfs`, sehingga koneksi, grant SELECT, serta kolom
+inti yang hilang menghasilkan 503. Ini bukan pengganti `verify-schema.sql` atau
+tes alur bisnis.
 
 ## Persistensi dan rilis
 
@@ -265,6 +270,7 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml -f deploy/compose.a
 curl -I http://meong-mms.org/
 curl -i https://meong-mms.org/
 curl --fail https://meong-mms.org/api/health
+curl --fail https://meong-mms.org/api/health/ready
 ```
 
 Caddy menyimpan sertifikat di volume persisten. Jangan hapus volume TLS saat rilis.
@@ -273,6 +279,13 @@ IPv4 ini, hapus AAAA lama pada domain utama sampai IPv6 VPS dikonfigurasi dan di
 Health check kontainer TLS hanya liveness, bukan validitas sertifikat. Respons root
 menjadi 200 saat image frontend terpasang; health API 200 tidak membuktikan paritas bisnis.
 Overlay ini belum menambahkan pembatasan akses penguji ketika fitur diaktifkan.
+
+`deploy/release.sh` menunggu readiness publik maksimal 30 kali dengan batas
+3 detik per request dan jeda 2 detik. Gagal pada image baru, termasuk setelah
+restart gateway, mengembalikan tag image sebelumnya dan keluar nonzero. Migrasi
+tetap maju; jika image lama juga tidak ready, operator harus memeriksa log dan
+kompatibilitas skema sebelum tindakan lanjutan. Rollback manual juga wajib
+melewati readiness sebelum dilaporkan berhasil.
 
 Sebelum fitur diaktifkan untuk penguji: siapkan pembatasan akses penguji,
 pembatasan login, cookie aman, dan batas upload. Rencanakan ulang backup dan uji
