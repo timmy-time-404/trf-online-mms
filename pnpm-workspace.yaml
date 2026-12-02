@@ -1,6 +1,8 @@
 packages:
   - apps/*
   - packages/*
+  # Browser tests against a running stack; not part of `pnpm check`.
+  - e2e
 
 # Dependencies may only run install scripts when listed here (supply-chain hardening).
 onlyBuiltDependencies:

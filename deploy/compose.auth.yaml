@@ -5,7 +5,8 @@ services:
       DB_NAME: trf
       DB_USER: trf_api
       DB_PASSWORD_FILE: /run/secrets/runtime_password
-      APP_ORIGIN: https://${APP_DOMAIN:?Set APP_DOMAIN}
+      # Override only for the CI browser test, which reaches the gateway as http://localhost:8080.
+      APP_ORIGIN: ${APP_ORIGIN:-https://${APP_DOMAIN:?Set APP_DOMAIN}}
       DOCUMENTS_DIR: /data/documents
       DOCUMENT_SIGNING_KEY_FILE: /run/secrets/document_signing_key
       # Empty token file keeps WhatsApp delivery off; the outbox stays pending.

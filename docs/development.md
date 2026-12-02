@@ -95,3 +95,16 @@ Migrasi hanya maju. Rollback aman hanya ke rilis yang cocok dengan skema saat in
 - **Lokal:** seed dummy (`pnpm db:init`). Boleh dihapus dan dibuat ulang kapan saja.
 - **Produksi:** data nyata masuk lewat aplikasi (onboarding HR, User Management) atau impor terkontrol yang di-review. Seed dummy menolak berjalan di database yang tidak ditandai `development`.
 - Jangan menjalankan SQL manual di produksi. Kalau terpaksa, tulis sebagai migrasi atau skrip yang di-review, dan ambil backup dulu.
+
+## 7. Tes E2E (browser)
+
+`e2e/` berisi tes Playwright yang menjalankan aplikasi lewat browser sungguhan. Saat ini isinya satu alur lengkap: karyawan mengirim TRF, lalu Admin Dept memverifikasi, HOD, HR (dengan lumpsum), dan PM menyetujui, GA mengunggah tiket dan memproses, dan terakhir karyawan melihat status *GA Processed*. Tes ini tidak ikut `pnpm check`, karena butuh stack yang sedang berjalan.
+
+Menjalankan secara lokal:
+1. Jalankan API dan web (`pnpm dev`) terhadap database berisi seed dummy, yaitu `.dev/dummy-accounts.json` dari `pnpm db:init`.
+2. Sekali saja: `pnpm --filter @trf/e2e exec playwright install chromium`.
+3. `E2E_ACCOUNTS=.dev/dummy-accounts.json pnpm --filter @trf/e2e e2e`. Default `E2E_BASE_URL` adalah `http://localhost:5173`.
+
+Setiap run membuat satu TRF baru, jadi tes bisa diulang di database yang sama.
+
+Di CI, job `containers` menjalankan tes ini terhadap stack container (`http://localhost:8080`), setelah seed dan sebelum uji reset go-live.
