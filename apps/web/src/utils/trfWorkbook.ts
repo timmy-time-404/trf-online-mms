@@ -1,4 +1,5 @@
 import type { TRF } from '@/types';
+import { businessDate } from '@trf/shared';
 
 type Cell = string | number;
 type Sheet = { data: Cell[][]; sheet: string; columns: { width: number }[]; stickyRowsCount: number };
@@ -31,7 +32,7 @@ export function buildTRFWorkbook(trfs: TRF[]): Sheet[] {
       value(trf.employee?.employeeName), value(trf.employee?.jobTitle),
       value(trf.employee?.department ?? trf.department), value(trf.employee?.section),
       value(trf.employee?.pointOfHire), value(trf.employee?.email), value(trf.employee?.phone),
-      date(trf.employee?.dateOfHire), value(trf.status), date(trf.submittedAt),
+      date(trf.employee?.dateOfHire), value(trf.status), trf.submittedAt ? businessDate(new Date(trf.submittedAt)) : '-',
       trf.lumpsumAmount ?? '-', value(trf.lumpsumCurrency), value(trf.lumpsumNote),
     ]);
 

@@ -5,6 +5,11 @@ import { unzipSync } from 'fflate';
 import type { TRF } from '@/types';
 import { buildTRFWorkbook } from './trfWorkbook';
 
+it('exports submission timestamps as WITA calendar dates', () => {
+  const trf = { trfNumber:'TRF-WITA',submittedAt:'2026-12-02T16:30:00Z' } as TRF;
+  expect(buildTRFWorkbook([trf])[0].data[1][12]).toBe('2026-12-03');
+});
+
 function workbookRows(bytes: Uint8Array, sheetNumber: number): string[][] {
   const files = unzipSync(bytes);
   const stringsXml = new TextDecoder().decode(files['xl/sharedStrings.xml']);
