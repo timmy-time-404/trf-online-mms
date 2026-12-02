@@ -420,15 +420,15 @@ const TRFEditPage: React.FC = () => {
         )}
       </div>
 
-      <div className="flex items-center justify-end gap-4 pt-6 border-t border-gray-200">
-        <Button variant="outline" onClick={() => navigate(`/trf/${trf.id}`)}>
+      <div className="flex flex-col gap-3 border-t border-gray-200 pt-6 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+        <Button className="w-full sm:w-auto" variant="outline" onClick={() => navigate(`/trf/${trf.id}`)}>
           Cancel
         </Button>
 
         <Button
           onClick={() => setSubmitDialogOpen(true)}
           disabled={isSubmitting}
-          className={isEditApproveMode ? 'bg-green-600 hover:bg-green-700' : ''}
+          className={`${isEditApproveMode ? 'bg-green-600 hover:bg-green-700' : ''} w-full sm:w-auto`}
         >
           {isHREditApprove ? (
             <>
