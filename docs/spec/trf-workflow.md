@@ -74,6 +74,8 @@ Tes: `apps/web/src/workflow/trfWorkflow.test.ts` dan `trfWorkflow.characterizati
 
 ## Riwayat status
 
+Saat HR/GA mengedit tanpa mengganti tanggal mulai utama, validasi H-14 tetap memakai tanggal acuan pengajuan. Jika tanggal mulai diganti, tanggal bisnis saat edit menjadi acuan validasi berikutnya (`urgency_reference_date`), sehingga badge dan form tetap konsisten. Metadata ini tidak mengubah `submitted_at`; submit/resubmit menetapkan kembali acuan dari pengajuan barunya.
+
 Setiap perubahan status menulis baris `status_history` (`trf_id`, `changed_by`, `changed_by_name`, `old_status`, `new_status`, `remarks`). Di backend baru, perubahan status dan riwayatnya ditulis dalam satu transaksi (ADR-0005). [kode]
 
 Nama pelaku diambil dari data `employees` yang terhubung ke akun. Kalau tidak ada, dipakai `username`.

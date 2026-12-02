@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createTRFSchema, systemRecallEditSchema, validateTravelPurposeEntries } from './trf';
+import { businessDate } from './business';
+import { createTRFSchema, createTRFSchemaForDate, systemRecallEditSchema, systemRecallEditSchemaForDate, validateTravelPurposeEntries } from './trf';
 
 // D8: near-date fixtures require an explicit late submission reason.
 const input = { lateSubmissionReason: 'Test fixture', employeeId: '00000000-0000-4000-8000-000000000001', travelPurpose: 'TRAINING',
@@ -23,6 +24,19 @@ describe('TRF input', () => {
     expect(systemRecallEditSchema.safeParse(recall).success).toBe(true);
     expect(validateTravelPurposeEntries([entry])).toBeTruthy();
     expect(validateTravelPurposeEntries([entry], true)).toBeNull();
+    const timelyRecall = { ...recall, lateSubmissionReason: undefined };
+    expect(systemRecallEditSchemaForDate('2026-11-14').safeParse(timelyRecall).success).toBe(true);
+    expect(systemRecallEditSchemaForDate('2026-12-02').safeParse(timelyRecall).success).toBe(false);
+    expect(createTRFSchemaForDate('2026-11-14').safeParse(timelyRecall).success).toBe(false);
+  });
+  it('uses the original submission date for an unchanged trip and keeps H-14 inclusive', () => {
+    const timely = { ...input, startDate:'2026-12-07', endDate:'2026-12-08', lateSubmissionReason:undefined };
+    expect(createTRFSchemaForDate('2026-11-17').safeParse(timely).success).toBe(true);
+    expect(createTRFSchemaForDate('2026-12-02').safeParse(timely).success).toBe(false);
+    expect(createTRFSchemaForDate('2026-11-23').safeParse(timely).success).toBe(true);
+    expect(createTRFSchemaForDate('2026-11-24').safeParse(timely).success).toBe(false);
+    expect(businessDate(new Date('2026-12-02T15:59:59Z'))).toBe('2026-12-02');
+    expect(businessDate(new Date('2026-12-02T16:00:00Z'))).toBe('2026-12-03');
   });
 });
 function firstWithoutId(entry: { travelPurpose: string; startDate: string; endDate: string; purposeRemarks: string }) {

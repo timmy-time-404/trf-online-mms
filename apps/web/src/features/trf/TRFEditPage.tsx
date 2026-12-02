@@ -1,4 +1,5 @@
 import LateSubmissionField from './components/LateSubmissionField';
+import { businessDate } from '@trf/shared';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -450,7 +451,9 @@ const TRFEditPage: React.FC = () => {
         </Button>
       </div>
 
-      <LateSubmissionField start={purposeEntries[0]?.startDate} value={lateSubmissionReason} onChange={setLateSubmissionReason} />
+      <LateSubmissionField start={purposeEntries[0]?.startDate} value={lateSubmissionReason} onChange={setLateSubmissionReason}
+        submissionDate={isEditApproveMode && purposeEntries[0]?.startDate === (trf.purposeEntries?.[0]?.startDate ?? trf.startDate)
+          ? trf.urgencyReferenceDate ?? (trf.submittedAt ? businessDate(new Date(trf.submittedAt)) : undefined) : undefined} />
       {trf.status==='DRAFT' && <Button disabled={isSubmitting} onClick={()=>void handleSubmit(true)}>Kirim</Button>}
       <ConfirmDialog
         open={submitDialogOpen}

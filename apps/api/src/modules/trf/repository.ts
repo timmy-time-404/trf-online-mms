@@ -79,7 +79,7 @@ export const insertRow = async (sql: Connection, input: Partial<CreateTRF>, depa
 };
 export const changeRow = async (sql: Connection, row: TrfRow, input: Partial<CreateTRF>, resubmit: boolean) => {
   const payload = { ...fields(sql, input), updated_at: new Date(),
-    ...(resubmit ? { status: 'SUBMITTED', submitted_at: new Date() } : {}) };
+    ...(resubmit ? { status: 'SUBMITTED', submitted_at: new Date(), urgency_reference_date: null } : {}) };
   const [changed] = await sql<TrfRow[]>`update public.trfs set ${sql(payload)}
     where id=${row.id} and version=${row.version} and status=${row.status} and employee_id=${row.employee_id} returning *`;
   return changed;
@@ -98,9 +98,11 @@ export function employeeDTO(row: postgres.Row) {
     dateOfHire: row.join_date, employeeLevel: row.employee_level ?? undefined };
 }
 export function trfDTO(row: TrfRow) {
+  const urgencyReferenceDate = row.urgency_reference_date ? businessDate(new Date(row.urgency_reference_date))
+    : row.submitted_at ? businessDate(new Date(row.submitted_at)) : businessDate();
   return { id: row.id, trfNumber: row.trf_number, employeeId: row.employee_id,
     version: row.version, etag: `"${row.version}"`, lateSubmissionReason: row.late_submission_reason ?? undefined,
-    urgent: isUrgent(row.purpose_entries?.[0]?.startDate ?? row.start_date,row.submitted_at ? businessDate(new Date(row.submitted_at)) : businessDate()),
+    urgent: isUrgent(row.purpose_entries?.[0]?.startDate ?? row.start_date,urgencyReferenceDate), urgencyReferenceDate,
     employee: row.employee ? employeeDTO(row.employee) : undefined, department: row.department,
     travelPurpose: row.travel_purpose, startDate: row.start_date ?? '', endDate: row.end_date ?? '',
     purposeRemarks: row.purpose_remarks ?? undefined, status: row.status,

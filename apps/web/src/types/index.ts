@@ -219,6 +219,7 @@ export interface TRF {
 
   // Timestamps
   submittedAt?: string;
+  urgencyReferenceDate?: string;
   createdAt: string;
   updatedAt: string;
 }

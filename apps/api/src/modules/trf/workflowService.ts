@@ -1,4 +1,4 @@
-import { createTRFSchema, systemRecallEditSchema, trfPatchSchema, getNextStatus, missingApprover,
+import { createTRFSchemaForDate, systemRecallEditSchemaForDate, trfPatchSchema, getNextStatus, missingApprover, businessDate,
   isHRLumpsumAmount, REVIEW_STATUSES, type TrfStatus, type WorkflowAction } from '@trf/shared';
 import { HTTPException } from 'hono/http-exception';
 import type postgres from 'postgres';
@@ -78,11 +78,16 @@ export const createWorkflowService = (db: ReturnType<typeof openDatabase>) => ({
       if (input.updates.employeeId && input.updates.employeeId !== row.employee_id)
         throw new HTTPException(403, { message: 'Pemilik TRF tidak boleh diubah.' });
       const current = repo.trfDTO(row);
-      const [recall] = row.travel_purpose === 'EARLY_RECALL' && actor.role === 'GA'
-        ? await tx`select 1 as linked from public.early_recall_requests where linked_trf_id=${id} limit 1`
-        : [];
-      const linkedRecallEdit = Boolean(recall);
-      const changed = parse(linkedRecallEdit ? systemRecallEditSchema : createTRFSchema, { employeeId: row.employee_id,
+      const linkedRecallEdit = row.travel_purpose === 'EARLY_RECALL' && actor.role === 'GA'
+        && await workflow.hasLinkedRecall(tx, id);
+      const originalStart = current.purposeEntries[0]?.startDate ?? current.startDate;
+      const editedStart = input.updates.purposeEntries?.[0]?.startDate
+        ?? (current.purposeEntries.length ? originalStart : input.updates.startDate ?? originalStart);
+      // D8 measures an unchanged trip against its original submission, not the review day.
+      const submissionDate = editedStart === originalStart
+        ? row.urgency_reference_date ? businessDate(new Date(row.urgency_reference_date))
+          : row.submitted_at ? businessDate(new Date(row.submitted_at)) : undefined : undefined;
+      const changed = parse((linkedRecallEdit ? systemRecallEditSchemaForDate : createTRFSchemaForDate)(submissionDate), { employeeId: row.employee_id,
         travelPurpose: current.travelPurpose, startDate: current.startDate, endDate: current.endDate,
         purposeRemarks: current.purposeRemarks, purposeEntries: current.purposeEntries.length ? current.purposeEntries : undefined,
         accommodation: current.accommodation, accommodations: current.accommodations,
@@ -91,6 +96,7 @@ export const createWorkflowService = (db: ReturnType<typeof openDatabase>) => ({
         || changed.purposeEntries[0]?.travelPurpose !== 'EARLY_RECALL'))
         throw new HTTPException(400, { message: 'Tujuan Early Recall pada TRF tertaut tidak boleh diubah.' });
       Object.assign(payload, repo.fields(tx, changed));
+      if (editedStart !== originalStart) payload.urgency_reference_date = businessDate(now);
       lumpsum = input.lumpsum;
       if (editedOnly && lumpsum) throw new HTTPException(400, { message: 'Lumpsum hanya dapat diisi HR.' });
       remarks = input.note.trim() || (editedOnly
