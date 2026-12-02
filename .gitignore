@@ -16,3 +16,7 @@ deploy/secrets/
 
 # Local development secrets, database credentials and uploads.
 .dev/
+
+# Playwright output
+e2e/test-results/
+e2e/playwright-report/
