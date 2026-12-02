@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createTRFSchema } from './trf';
+import { createTRFSchema, systemRecallEditSchema, validateTravelPurposeEntries } from './trf';
 
 // D8: near-date fixtures require an explicit late submission reason.
 const input = { lateSubmissionReason: 'Test fixture', employeeId: '00000000-0000-4000-8000-000000000001', travelPurpose: 'TRAINING',
@@ -14,6 +14,15 @@ describe('TRF input', () => {
       endDate: '2026-12-05', purposeRemarks: 'Meeting' };
     expect(createTRFSchema.parse({ ...input, purposeEntries: [first] })).toMatchObject(firstWithoutId(first));
     expect(createTRFSchema.safeParse({ ...input, purposeEntries: [first, { ...first, id: 'entry-2', purposeRemarks: ' ' }] }).success).toBe(false);
+  });
+  it('keeps internal recall purpose out of employee creation but validates a verified system edit', () => {
+    const entry = { id: 'recall', travelPurpose: 'EARLY_RECALL', startDate: '2026-12-04',
+      endDate: '2026-12-04', purposeRemarks: 'Return to site' };
+    const recall = { ...input, purposeEntries: [entry], travelPurpose: entry.travelPurpose };
+    expect(createTRFSchema.safeParse(recall).success).toBe(false);
+    expect(systemRecallEditSchema.safeParse(recall).success).toBe(true);
+    expect(validateTravelPurposeEntries([entry])).toBeTruthy();
+    expect(validateTravelPurposeEntries([entry], true)).toBeNull();
   });
 });
 function firstWithoutId(entry: { travelPurpose: string; startDate: string; endDate: string; purposeRemarks: string }) {
