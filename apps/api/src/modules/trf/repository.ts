@@ -20,15 +20,21 @@ const visibility = (sql: Connection, actor: Actor) => {
  * are always returned, whatever their age: the verify, approval and process queues and the
  * menu badges are computed from this list.
  */
+/**
+ * Why the TRF was last sent back (status_history of the step that chose NEEDS_REVISION).
+ * Only meaningful while the TRF is NEEDS_REVISION; the employee needs it to know what to fix.
+ */
+const revisionNote = (sql: Connection) => sql`(select h.remarks from public.status_history h
+  where h.trf_id=t.id and h.new_status='NEEDS_REVISION' order by h.changed_at desc,h.id desc limit 1) as revision_note`;
 export const listRows = (sql: Connection, actor: Actor, status?: string, createdFrom?: string) => sql<TrfRow[]>`
-  select t.*,t.start_date::text,t.end_date::text,to_jsonb(e) as employee
+  select t.*,t.start_date::text,t.end_date::text,to_jsonb(e) as employee,${revisionNote(sql)}
   from public.trfs t left join public.employees e on e.id=t.employee_id
   where ${visibility(sql, actor)} ${status ? sql`and t.status=${status}` : sql``}
   ${createdFrom ? sql`and (t.created_at >= (${createdFrom}::date)::timestamp at time zone 'Asia/Makassar'
     or t.status not in ('GA_PROCESSED','REJECTED','CANCELLED'))` : sql``}
   order by t.created_at desc,t.id`;
 export const findRow = async (sql: Connection, id: string, lock = false) => {
-  const [row] = await sql<TrfRow[]>`select t.*,t.start_date::text,t.end_date::text,to_jsonb(e) as employee
+  const [row] = await sql<TrfRow[]>`select t.*,t.start_date::text,t.end_date::text,to_jsonb(e) as employee,${revisionNote(sql)}
     from public.trfs t left join public.employees e on e.id=t.employee_id where t.id=${id}
     ${lock ? sql`for update of t` : sql``}`;
   return row;
@@ -86,6 +92,7 @@ export function trfDTO(row: TrfRow) {
     employee: row.employee ? employeeDTO(row.employee) : undefined, department: row.department,
     travelPurpose: row.travel_purpose, startDate: row.start_date ?? '', endDate: row.end_date ?? '',
     purposeRemarks: row.purpose_remarks ?? undefined, status: row.status,
+    revisionNote: row.status === 'NEEDS_REVISION' ? row.revision_note ?? undefined : undefined,
     purposeEntries: row.purpose_entries ?? [], accommodations: row.accommodations ?? [],
     accommodation: row.accommodation ?? undefined, travelArrangements: row.travel_arrangements ?? [],
     adminDeptVerify: row.admin_dept_verify ?? undefined, parallelApproval: row.parallel_approval ?? undefined,
