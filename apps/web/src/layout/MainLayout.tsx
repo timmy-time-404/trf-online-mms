@@ -1,4 +1,5 @@
 import React from 'react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
 import PageErrorBoundary from '@/components/common/PageErrorBoundary';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import {
@@ -456,42 +457,17 @@ const MainLayout: React.FC = () => {
     setMobileSidebarOpen(false);
   }, [location.pathname]);
 
-  /*
-   * Mengunci scroll halaman ketika
-   * mobile drawer sedang terbuka.
-   */
+  // The mobile dialog handles Escape, focus trapping, focus return and scroll locking.
   React.useEffect(() => {
-    if (!mobileSidebarOpen) {
-      document.body.style.overflow = '';
-
-      return undefined;
-    }
-
-    document.body.style.overflow =
-      'hidden';
-
-    const handleEscape = (
-      event: KeyboardEvent,
-    ) => {
-      if (event.key === 'Escape') {
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    const closeOnDesktop = () => {
+      if (desktop.matches) {
         setMobileSidebarOpen(false);
       }
     };
-
-    window.addEventListener(
-      'keydown',
-      handleEscape,
-    );
-
-    return () => {
-      document.body.style.overflow = '';
-
-      window.removeEventListener(
-        'keydown',
-        handleEscape,
-      );
-    };
-  }, [mobileSidebarOpen]);
+    desktop.addEventListener('change', closeOnDesktop);
+    return () => desktop.removeEventListener('change', closeOnDesktop);
+  }, []);
 
   const navItems = React.useMemo(() => {
     if (!currentUser) {
@@ -802,33 +778,19 @@ const MainLayout: React.FC = () => {
   );
 
   return (
+    <DialogPrimitive.Root open={mobileSidebarOpen} onOpenChange={setMobileSidebarOpen}>
     <div className="min-h-screen bg-gray-50">
       {/* ===================================================
           MOBILE OVERLAY
           =================================================== */}
-      {mobileSidebarOpen && (
-        <button
-          type="button"
-          aria-label="Tutup menu"
-          className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[1px] lg:hidden"
-          onClick={() =>
-            setMobileSidebarOpen(false)
-          }
-        />
-      )}
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[1px] lg:hidden" />
 
       {/* ===================================================
           MOBILE SIDEBAR
           =================================================== */}
-      <aside
-        className={cn(
-          'fixed inset-y-0 left-0 z-50 flex w-[min(18rem,86vw)] flex-col border-r border-gray-200 bg-white shadow-xl transition-transform duration-300 lg:hidden',
-          mobileSidebarOpen
-            ? 'translate-x-0'
-            : '-translate-x-full',
-        )}
-        aria-hidden={!mobileSidebarOpen}
-      >
+        <DialogPrimitive.Content asChild aria-describedby={undefined}>
+      <aside className="fixed inset-y-0 left-0 z-50 flex w-[min(18rem,86vw)] flex-col border-r border-gray-200 bg-white shadow-xl outline-none lg:hidden">
         <div className="flex h-16 shrink-0 items-center justify-between border-b border-gray-200 px-4">
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-600">
@@ -838,9 +800,9 @@ const MainLayout: React.FC = () => {
             </div>
 
             <div className="min-w-0">
-              <h1 className="truncate text-sm font-semibold text-gray-900">
+              <DialogPrimitive.Title asChild><h1 className="truncate text-sm font-semibold text-gray-900">
                 TRF Online
-              </h1>
+              </h1></DialogPrimitive.Title>
 
               <p className="truncate text-xs text-gray-500">
                 Travel Request Form
@@ -848,18 +810,15 @@ const MainLayout: React.FC = () => {
             </div>
           </div>
 
-          <Button
+          <DialogPrimitive.Close asChild><Button
             type="button"
             variant="ghost"
             size="icon"
-            onClick={() =>
-              setMobileSidebarOpen(false)
-            }
             className="shrink-0 text-gray-500"
             aria-label="Tutup menu"
           >
             <X className="h-5 w-5" />
-          </Button>
+          </Button></DialogPrimitive.Close>
         </div>
 
         {renderNavigation(true, true)}
@@ -913,6 +872,8 @@ const MainLayout: React.FC = () => {
           </Button>
         </div>
       </aside>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
 
       {/* ===================================================
           DESKTOP SIDEBAR
@@ -974,21 +935,15 @@ const MainLayout: React.FC = () => {
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-gray-200 bg-white/95 px-3 backdrop-blur sm:px-4 lg:px-6">
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             {/* Mobile menu button */}
-            <Button
+            <DialogPrimitive.Trigger asChild><Button
               type="button"
               variant="ghost"
               size="icon"
-              onClick={() =>
-                setMobileSidebarOpen(true)
-              }
               className="shrink-0 text-gray-500 lg:hidden"
               aria-label="Buka menu"
-              aria-expanded={
-                mobileSidebarOpen
-              }
             >
               <Menu className="h-5 w-5" />
-            </Button>
+            </Button></DialogPrimitive.Trigger>
 
             {/* Desktop sidebar toggle */}
             <Button
@@ -1080,6 +1035,7 @@ const MainLayout: React.FC = () => {
         </main>
       </div>
     </div>
+    </DialogPrimitive.Root>
   );
 };
 
