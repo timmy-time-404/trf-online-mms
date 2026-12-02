@@ -47,6 +47,8 @@ const EntryCard: React.FC<{
   onChange : (id: string, field: keyof TravelPurposeEntry, value: string) => void;
   onRemove : (id: string) => void;
 }> = ({ entry, index, canRemove, disabled, lockedPurpose, onChange, onRemove }) => {
+  const fieldId = React.useId();
+  const headingId = `${fieldId}-heading`;
   // Parse selected purposes dari field travelPurpose
   const selectedPurposes = parsePurposes(entry.travelPurpose);
 
@@ -62,7 +64,7 @@ const EntryCard: React.FC<{
     <div className="border border-gray-200 rounded-xl p-4 space-y-4 bg-gray-50/40">
       {/* Header */}
       <div className="flex items-center justify-between">
-        <span className="text-sm font-semibold text-gray-700">
+        <span id={headingId} className="text-sm font-semibold text-gray-700">
           Travel Purpose #{index + 1}
         </span>
         {canRemove && !disabled && !lockedPurpose && (
@@ -96,7 +98,7 @@ const EntryCard: React.FC<{
               `}
             >
               <Checkbox
-                aria-label={opt.label}
+                aria-label={`${opt.label}, Travel Purpose #${index + 1}`}
                 checked={selectedPurposes.includes(opt.key)}
                 onCheckedChange={() => !disabled && togglePurpose(opt.key)}
                 disabled={disabled}
@@ -129,10 +131,13 @@ const EntryCard: React.FC<{
       {/* Dates */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="space-y-1.5">
-          <Label>Start Date <span className="text-red-500">*</span></Label>
+          <Label id={`${fieldId}-start-label`} htmlFor={`${fieldId}-start`}>Start Date <span className="text-red-500">*</span></Label>
           <div className="relative">
             <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
             <Input
+              id={`${fieldId}-start`}
+              aria-labelledby={`${headingId} ${fieldId}-start-label`}
+              required
               type="date"
               value={entry.startDate}
               onChange={e => onChange(entry.id, 'startDate', e.target.value)}
@@ -142,10 +147,13 @@ const EntryCard: React.FC<{
           </div>
         </div>
         <div className="space-y-1.5">
-          <Label>End Date <span className="text-red-500">*</span></Label>
+          <Label id={`${fieldId}-end-label`} htmlFor={`${fieldId}-end`}>End Date <span className="text-red-500">*</span></Label>
           <div className="relative">
             <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
             <Input
+              id={`${fieldId}-end`}
+              aria-labelledby={`${headingId} ${fieldId}-end-label`}
+              required
               type="date"
               value={entry.endDate}
               onChange={e => onChange(entry.id, 'endDate', e.target.value)}
@@ -159,8 +167,11 @@ const EntryCard: React.FC<{
 
       {/* Remarks */}
       <div className="space-y-1.5">
-        <Label>Remarks / Catatan *</Label>
+        <Label id={`${fieldId}-remarks-label`} htmlFor={`${fieldId}-remarks`}>Remarks / Catatan *</Label>
         <Textarea
+          id={`${fieldId}-remarks`}
+          aria-labelledby={`${headingId} ${fieldId}-remarks-label`}
+          required
           placeholder="Tambahkan catatan tambahan jika diperlukan..."
           value={entry.purposeRemarks ?? ''}
           onChange={e => onChange(entry.id, 'purposeRemarks', e.target.value)}
