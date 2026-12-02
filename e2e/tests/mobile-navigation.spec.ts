@@ -31,7 +31,7 @@ for (const [width, role] of [[320, USERS.employee], [768, USERS.hr]] as const) {
     await dialog.getByRole('button', { name: 'Tutup menu' }).click();
     await expect(trigger).toBeFocused();
     await trigger.click();
-    await page.mouse.click(width - 8, 120);
+    await page.getByTestId('mobile-menu-overlay').click({ position: { x: width - 8, y: 120 } });
     await expect(dialog).toHaveCount(0);
     await expect(trigger).toBeFocused();
 

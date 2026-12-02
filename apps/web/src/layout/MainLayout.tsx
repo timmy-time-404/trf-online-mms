@@ -784,7 +784,7 @@ const MainLayout: React.FC = () => {
           MOBILE OVERLAY
           =================================================== */}
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[1px] lg:hidden" />
+        <DialogPrimitive.Overlay data-testid="mobile-menu-overlay" className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[1px] lg:hidden" />
 
       {/* ===================================================
           MOBILE SIDEBAR
