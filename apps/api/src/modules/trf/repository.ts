@@ -39,6 +39,18 @@ export const findRow = async (sql: Connection, id: string, lock = false) => {
     ${lock ? sql`for update of t` : sql``}`;
   return row;
 };
+export const findCancellation = async (sql: Connection, id: string) => {
+  const [row] = await sql<{ reason: string | null; actor_name: string | null; cancelled_at: Date }[]>`
+    select h.remarks as reason, h.changed_by_name as actor_name, h.changed_at as cancelled_at
+    from public.status_history h
+    where h.trf_id=${id} and h.new_status='CANCELLED'
+    order by h.changed_at desc,h.id desc limit 1`;
+  return row ? {
+    reason: row.reason ?? undefined,
+    actorName: row.actor_name ?? undefined,
+    cancelledAt: row.cancelled_at,
+  } : undefined;
+};
 export const findByIdempotencyKey = async (sql: Connection, employeeId: string, key: string) => {
   const [row] = await sql<{ id: string }[]>`select id from public.trfs where employee_id=${employeeId} and idempotency_key=${key}`;
   return row;

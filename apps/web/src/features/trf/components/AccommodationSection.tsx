@@ -311,11 +311,11 @@ const AccommodationSection: React.FC<
       {/* Header */}
       <CardHeader className="pb-4">
 
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
 
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
 
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-50">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-50">
               <Hotel className="h-5 w-5 text-indigo-600" />
             </div>
 
@@ -341,7 +341,7 @@ const AccommodationSection: React.FC<
               variant="outline"
               size="sm"
               onClick={handleAdd}
-              className="gap-1.5 border-indigo-300 text-indigo-700 hover:border-indigo-400 hover:bg-indigo-50"
+              className="max-w-full gap-1.5 border-indigo-300 text-indigo-700 hover:border-indigo-400 hover:bg-indigo-50"
             >
 
               <Plus className="h-4 w-4" />
