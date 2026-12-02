@@ -144,7 +144,16 @@ try {
   assert.equal(mine?.outcome, 'OPEN', 'a submitted TRF is still open');
   assert.equal(typeof mine?.stages.ADMIN_DEPT, 'number');
   await expectStatus(report('PM', '?from=2026-12-31&to=2026-01-01'), 400);
-  // Backend M6: readiness reports that the API can reach PostgreSQL.
+  // Runtime readiness must reject a missing business grant while liveness stays up.
+  await expectStatus(Promise.resolve(app.request('/health')), 200);
+  await expectStatus(Promise.resolve(app.request('/health/ready')), 200);
+  await admin`revoke select on public.trfs from trf_auth_runtime`;
+  try {
+    await expectStatus(Promise.resolve(app.request('/health/ready')), 503);
+    await expectStatus(Promise.resolve(app.request('/health')), 200);
+  } finally {
+    await admin`grant select on public.trfs to trf_auth_runtime`;
+  }
   await expectStatus(Promise.resolve(app.request('/health/ready')), 200);
   for (const invalid of [
     { purposeRemarks: ' ' }, { startDate: '2026-02-30' }, { endDate: '2026-11-30' },

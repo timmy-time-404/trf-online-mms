@@ -109,6 +109,17 @@ try {
   const adminOnboard = await invoke('SUPER_ADMIN','/employee-management',{action:'create',...profile,email:'admin-onboarded@example.invalid',employeeCode:'7654321',operationKey:randomUUID()});
   // 0015: onboarding accepts an email another employee already uses.
   await invoke('HR','/employee-management',{action:'create',...profile,employeeCode:'2222222',operationKey:randomUUID()});
+  // #68: a CANCELLED TRF is terminal and must not block deactivation; a TRF still in progress must.
+  const cancelledOnly = (await invoke('HR','/employee-management',{action:'create',...profile,email:'cancelled-only@example.invalid',employeeCode:'4444444',operationKey:randomUUID()})).result as typeof result;
+  await admin`insert into public.trfs(employee_id,department,travel_purpose,status,start_date,end_date,purpose_remarks)
+    values (${cancelledOnly.employee.id},'HRMD','TRAINING','CANCELLED','2026-12-01','2026-12-03','Test')`;
+  const [liveTrf] = await admin`insert into public.trfs(employee_id,department,travel_purpose,status,start_date,end_date,purpose_remarks)
+    values (${cancelledOnly.employee.id},'HRMD','TRAINING','PENDING_APPROVAL','2026-12-10','2026-12-12','Test') returning id`;
+  await invoke('HR','/employee-management',{action:'set_active',employeeId:cancelledOnly.employee.id,isActive:false,operationKey:randomUUID(),remarks:'Blocked by live TRF'},409);
+  assert.equal((await admin`select is_active from public.employees where id=${cancelledOnly.employee.id}`)[0]?.is_active,true);
+  await admin`update public.trfs set status='CANCELLED' where id=${liveTrf!.id}`;
+  await invoke('HR','/employee-management',{action:'set_active',employeeId:cancelledOnly.employee.id,isActive:false,operationKey:randomUUID(),remarks:'Only cancelled TRFs'});
+  assert.deepEqual({...(await admin`select e.is_active as e,u.is_active as u from public.employees e join public.users u on u.id=${cancelledOnly.user.id} where e.id=${cancelledOnly.employee.id}`)[0]},{e:false,u:false});
   const adminEmployee = (adminOnboard.result as typeof result).employee.id;
   await invoke('HR','/employee-management',{action:'update',...profile,email:'admin-onboarded@example.invalid',employeeId:adminEmployee,operationKey:randomUUID()});
   for(const isActive of [false,true]) await invoke('SUPER_ADMIN','/employee-management',{action:'set_active',employeeId:adminEmployee,isActive,operationKey:randomUUID(),remarks:'Admin activation test'});
@@ -199,6 +210,61 @@ try {
     if(status==='GA_PROCESSING') return item;
     return await recallAction(item.id,'travel_booked','GA');
   };
+  // The linked request is created by the real recall workflow, not inserted as a TRF fixture.
+  const editableRecall = await prepareRecall('PM_APPROVED');
+  const linkedTrfId = editableRecall.linked_trf!.id;
+  // Keep the purpose regression independent of the H-14 submission-date regression (#72).
+  await admin`update public.trfs set late_submission_reason='Integration fixture' where id=${linkedTrfId}`;
+  const linkedBefore = (await admin`select version,purpose_entries from public.trfs where id=${linkedTrfId}`)[0]!;
+  const linkedVersion = Number(linkedBefore.version);
+  const linkedEntries = linkedBefore.purpose_entries as {id:string;travelPurpose:string;startDate:string;endDate:string;purposeRemarks:string}[];
+  const linkedEdit = { updates: {
+    purposeEntries: linkedEntries.map((entry) => ({ ...entry, purposeRemarks: 'GA itinerary note' })),
+    accommodations: [{ hotelName: 'Dummy hotel', checkInDate: recallInput.proposedReturnDate,
+      checkOutDate: recallInput.proposedReturnDate, remarks: 'Integration fixture' }],
+    travelArrangements: [{ travelType: 'TRAVEL_IN', arrangementType: 'BY_SITE_SERVICE', transportation: 'CAR',
+      travelDate: recallInput.proposedReturnDate, fromLocation: 'Camp', toLocation: 'Site', specialArrangement: false }],
+  }, note: 'GA updated linked TRF' };
+  const editLinked = (role: UserRole, version: number, body: unknown) => app.request(`/trfs/${linkedTrfId}/edit-approve`, {
+    method: 'POST', headers: { Origin:origin, 'Content-Type':'application/json', Cookie:cookies.get(role)!, 'If-Match':`"${version}"` },
+    body: JSON.stringify(body),
+  });
+  await check(editLinked('EMPLOYEE', linkedVersion, linkedEdit),403);
+  await check(editLinked('GA', linkedVersion-1, linkedEdit),409);
+  await check(editLinked('GA', linkedVersion, { ...linkedEdit, updates: { ...linkedEdit.updates,
+    purposeEntries: linkedEntries.map((entry) => ({ ...entry, travelPurpose:'TRAINING' })) } }),400);
+  await check(editLinked('GA', linkedVersion, linkedEdit),200);
+  const unlinkedTrfId = randomUUID();
+  await admin`insert into public.trfs(id,trf_number,employee_id,department,travel_purpose,start_date,end_date,purpose_remarks,
+    purpose_entries,late_submission_reason,status) values (${unlinkedTrfId},${'WP4-' + unlinkedTrfId},${owner!.id},'HRMD',
+    'EARLY_RECALL',${addDays(businessDate(),30)},${addDays(businessDate(),30)},'Unlinked fixture',
+    ${JSON.stringify([{ id:'unlinked',travelPurpose:'EARLY_RECALL',startDate:addDays(businessDate(),30),
+      endDate:addDays(businessDate(),30),purposeRemarks:'Unlinked fixture' }])}::jsonb,'Integration fixture','PM_APPROVED')`;
+  const unlinkedVersion = (await admin`select version from public.trfs where id=${unlinkedTrfId}`)[0]!.version;
+  await check(app.request(`/trfs/${unlinkedTrfId}/edit-approve`, { method:'POST', headers: { Origin:origin,
+    'Content-Type':'application/json',Cookie:cookies.get('GA')!, 'If-Match':`"${unlinkedVersion}"` },
+    body:JSON.stringify({ updates:{ purposeRemarks:'No linked recall' },note:'Reject' }) }),400);
+  const [linkedAfter] = await admin`select status,travel_purpose,purpose_entries,accommodations,travel_arrangements,version
+    from public.trfs where id=${linkedTrfId}`;
+  assert.equal(linkedAfter?.status,'PM_APPROVED');
+  assert.equal(linkedAfter?.travel_purpose,'EARLY_RECALL');
+  assert.equal(linkedAfter?.purpose_entries[0].purposeRemarks,'GA itinerary note');
+  assert.equal(linkedAfter?.accommodations[0].hotelName,'Dummy hotel');
+  assert.equal(linkedAfter?.travel_arrangements[0].transportation,'CAR');
+  assert.equal((await admin`select linked_trf_id from public.early_recall_requests where id=${editableRecall.id}`)[0]?.linked_trf_id,linkedTrfId);
+  await check(app.request('/trfs', { method:'POST', headers: { Origin:origin, 'Content-Type':'application/json',
+    Cookie:cookies.get('EMPLOYEE')!, 'If-Match':'"0"' }, body: JSON.stringify({ employeeId:owner!.id,
+    travelPurpose:'EARLY_RECALL', startDate:addDays(businessDate(),30), endDate:addDays(businessDate(),30),
+    purposeRemarks:'Injected purpose', travelArrangements:[] }) }),400);
+  await recallAction(editableRecall.id,'ga_start','GA');
+  await admin`update public.trfs set ga_documents=${JSON.stringify({flightTicket:{name:'ticket.pdf',
+    url:`/api/trf-documents/${linkedTrfId}/flightTicket`,path:`${linkedTrfId}/fixture.pdf`}})}::jsonb where id=${linkedTrfId}`;
+  const [readyToProcess] = await admin`select version from public.trfs where id=${linkedTrfId}`;
+  await check(app.request(`/trfs/${linkedTrfId}/process`, { method:'POST', headers: { Origin:origin,
+    'Content-Type':'application/json', Cookie:cookies.get('GA')!, 'If-Match':`"${readyToProcess!.version}"` },
+    body: JSON.stringify({ remarks:'GA processing done' }) }),200);
+  await recallAction(editableRecall.id,'travel_booked','GA');
+  await recallAction(editableRecall.id,'confirm_return','HR',{actualReturnDate:recallInput.proposedReturnDate});
   // Execute every allowed mutation role on a suitable real workflow fixture.
   const stages: Record<string,string> = { update:'DRAFT',submit:'DRAFT',hr_validate:'PENDING_HR_VALIDATION',return_revision:'PENDING_HR_VALIDATION',
     pm_approve:'PENDING_PM_APPROVAL',ga_start:'PM_APPROVED',travel_booked:'GA_PROCESSING',acknowledge:'PM_APPROVED',

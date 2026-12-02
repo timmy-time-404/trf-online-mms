@@ -45,7 +45,7 @@ test('PM approves', async ({ browser }) => {
 });
 
 test('GA uploads a ticket and processes it', async ({ browser }) => {
-  await gaProcess(browser, trfNumber);
+  await gaProcess(browser, trfNumber, true);
 });
 
 test('employee sees the TRF processed', async ({ browser }) => {
