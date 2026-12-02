@@ -109,6 +109,34 @@ try {
   const adminOnboard = await invoke('SUPER_ADMIN','/employee-management',{action:'create',...profile,email:'admin-onboarded@example.invalid',employeeCode:'7654321',operationKey:randomUUID()});
   // 0015: onboarding accepts an email another employee already uses.
   await invoke('HR','/employee-management',{action:'create',...profile,employeeCode:'2222222',operationKey:randomUUID()});
+  // #66: onboarding -> initial Site In -> Site Out -> Leave Start -> Return, all through the API.
+  const first = (await invoke('HR','/employee-management',{action:'create',...profile,email:'initial-site-in@example.invalid',employeeCode:'5555555',operationKey:randomUUID()})).result as typeof result;
+  const cycleId = first.site_cycle.id;
+  const readCycle = async () => (await admin`select status,actual_site_in::text as actual_site_in from public.employee_site_cycles where id=${cycleId}`)[0]!;
+  assert.equal((await readCycle()).status,'PLANNED');
+  assert.equal((await readCycle()).actual_site_in,null);
+  await invoke('HR','/roster-operations',{action:'confirm_site_out',siteCycleId:cycleId,actualSiteOut:'2026-12-01',remarks:'Too early'},409);
+  const queueToday = async () => ((await invoke('GA','/roster-operations',{action:'queue',asOfDate:'2026-12-02'})).items as {site_cycle_id:string;action_code:string}[]).filter((i) => i.site_cycle_id===cycleId);
+  assert.deepEqual((await queueToday()).map((i) => i.action_code),['SITE_IN_CONFIRMATION_REQUIRED']);
+  const siteIn = (role: UserRole, actualSiteIn: string, status: number, remarks = 'Arrived') => invoke(role,'/roster-operations',{action:'confirm_site_in',siteCycleId:cycleId,actualSiteIn,remarks},status);
+  await siteIn('EMPLOYEE','2026-10-01',403);
+  await siteIn('HOD','2026-10-01',403);
+  const future = new Date(Date.now()+2*86400000).toISOString().slice(0,10);
+  await siteIn('GA',future,400);
+  await siteIn('GA','2026-10-01',400,'  ');
+  assert.equal((await readCycle()).status,'PLANNED');
+  assert.equal((await admin`select count(*)::int as n from public.employee_site_cycle_history where site_cycle_id=${cycleId}`)[0]?.n,0);
+  // Two simultaneous confirmations produce one movement.
+  const both = await Promise.all([siteIn('GA','2026-10-01',200),siteIn('HR','2026-10-01',200)]);
+  assert.equal(both.length,2);
+  assert.deepEqual({...(await readCycle())},{status:'ON_SITE',actual_site_in:'2026-10-01'});
+  assert.equal((await admin`select count(*)::int as n from public.employee_site_cycle_history where site_cycle_id=${cycleId} and event_type='ACTUAL_SITE_IN_CONFIRMED'`)[0]?.n,1);
+  await siteIn('GA','2026-10-02',400);
+  assert.deepEqual(await queueToday().then((items) => items.filter((i) => i.action_code==='SITE_IN_CONFIRMATION_REQUIRED')),[]);
+  await invoke('GA','/roster-operations',{action:'confirm_site_out',siteCycleId:cycleId,actualSiteOut:'2026-12-01',remarks:'Site out'});
+  await invoke('GA','/roster-operations',{action:'confirm_leave_start',siteCycleId:cycleId,actualLeaveStart:'2026-12-01',remarks:'Leave start'});
+  await invoke('GA','/roster-operations',{action:'confirm_return',siteCycleId:cycleId,returnToSiteDate:'2026-12-02',remarks:'Return'});
+  assert.equal((await admin`select count(*)::int as n from public.employee_site_cycle_history where site_cycle_id=${cycleId}`)[0]?.n >= 4,true);
   const adminEmployee = (adminOnboard.result as typeof result).employee.id;
   await invoke('HR','/employee-management',{action:'update',...profile,email:'admin-onboarded@example.invalid',employeeId:adminEmployee,operationKey:randomUUID()});
   for(const isActive of [false,true]) await invoke('SUPER_ADMIN','/employee-management',{action:'set_active',employeeId:adminEmployee,isActive,operationKey:randomUUID(),remarks:'Admin activation test'});

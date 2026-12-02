@@ -5,7 +5,7 @@ import { actionBody, date, optionalId, optionalText, requireChangedPassword, rpc
 
 export const ROSTER_ACTION_ROLES = {
   my_summary: ['EMPLOYEE'], queue: ['GA', 'HOD', 'HR', 'SUPER_ADMIN'], os_ledger: ['HOD', 'HR', 'SUPER_ADMIN'],
-  os_adjustment_options: ['HR', 'SUPER_ADMIN'], confirm_site_out: ['GA', 'HR', 'SUPER_ADMIN'],
+  os_adjustment_options: ['HR', 'SUPER_ADMIN'], confirm_site_in: ['GA', 'HR', 'SUPER_ADMIN'], confirm_site_out: ['GA', 'HR', 'SUPER_ADMIN'],
   confirm_leave_start: ['GA', 'HR', 'SUPER_ADMIN'], confirm_return: ['GA', 'HR', 'SUPER_ADMIN'],
   consume_os: ['HR', 'SUPER_ADMIN'], adjust_os: ['HR', 'SUPER_ADMIN'],
 } as const;
@@ -50,9 +50,11 @@ export function createRosterOperationsRoutes(db: Database, origin: string) {
       };
       args.p_remarks = parse(text, body.remarks);
       let name: string;
-      if (action === 'confirm_site_out' || action === 'confirm_leave_start' || action === 'confirm_return') {
+      if (action === 'confirm_site_in' || action === 'confirm_site_out' || action === 'confirm_leave_start' || action === 'confirm_return') {
         args.p_site_cycle_id = parse(z.uuid(), body.siteCycleId);
-        if (action === 'confirm_site_out') {
+        if (action === 'confirm_site_in') {
+          name = 'confirm_employee_initial_site_in'; args.p_actual_site_in = parse(date, body.actualSiteIn);
+        } else if (action === 'confirm_site_out') {
           name = 'confirm_employee_actual_site_out'; args.p_actual_site_out = parse(date, body.actualSiteOut);
           args.p_site_out_trf_id = parse(optionalId, body.siteOutTrfId);
         } else if (action === 'confirm_leave_start') {
