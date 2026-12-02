@@ -109,6 +109,17 @@ try {
   const adminOnboard = await invoke('SUPER_ADMIN','/employee-management',{action:'create',...profile,email:'admin-onboarded@example.invalid',employeeCode:'7654321',operationKey:randomUUID()});
   // 0015: onboarding accepts an email another employee already uses.
   await invoke('HR','/employee-management',{action:'create',...profile,employeeCode:'2222222',operationKey:randomUUID()});
+  // #68: a CANCELLED TRF is terminal and must not block deactivation; a TRF still in progress must.
+  const cancelledOnly = (await invoke('HR','/employee-management',{action:'create',...profile,email:'cancelled-only@example.invalid',employeeCode:'4444444',operationKey:randomUUID()})).result as typeof result;
+  await admin`insert into public.trfs(employee_id,department,travel_purpose,status,start_date,end_date,purpose_remarks)
+    values (${cancelledOnly.employee.id},'HRMD','TRAINING','CANCELLED','2026-12-01','2026-12-03','Test')`;
+  const [liveTrf] = await admin`insert into public.trfs(employee_id,department,travel_purpose,status,start_date,end_date,purpose_remarks)
+    values (${cancelledOnly.employee.id},'HRMD','TRAINING','PENDING_APPROVAL','2026-12-10','2026-12-12','Test') returning id`;
+  await invoke('HR','/employee-management',{action:'set_active',employeeId:cancelledOnly.employee.id,isActive:false,operationKey:randomUUID(),remarks:'Blocked by live TRF'},409);
+  assert.equal((await admin`select is_active from public.employees where id=${cancelledOnly.employee.id}`)[0]?.is_active,true);
+  await admin`update public.trfs set status='CANCELLED' where id=${liveTrf!.id}`;
+  await invoke('HR','/employee-management',{action:'set_active',employeeId:cancelledOnly.employee.id,isActive:false,operationKey:randomUUID(),remarks:'Only cancelled TRFs'});
+  assert.deepEqual({...(await admin`select e.is_active as e,u.is_active as u from public.employees e join public.users u on u.id=${cancelledOnly.user.id} where e.id=${cancelledOnly.employee.id}`)[0]},{e:false,u:false});
   const adminEmployee = (adminOnboard.result as typeof result).employee.id;
   await invoke('HR','/employee-management',{action:'update',...profile,email:'admin-onboarded@example.invalid',employeeId:adminEmployee,operationKey:randomUUID()});
   for(const isActive of [false,true]) await invoke('SUPER_ADMIN','/employee-management',{action:'set_active',employeeId:adminEmployee,isActive,operationKey:randomUUID(),remarks:'Admin activation test'});
