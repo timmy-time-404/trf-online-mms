@@ -109,6 +109,23 @@ try {
   const adminOnboard = await invoke('SUPER_ADMIN','/employee-management',{action:'create',...profile,email:'admin-onboarded@example.invalid',employeeCode:'7654321',operationKey:randomUUID()});
   // 0015: onboarding accepts an email another employee already uses.
   await invoke('HR','/employee-management',{action:'create',...profile,employeeCode:'2222222',operationKey:randomUUID()});
+  // #67: DELETE /employees/:id must deactivate the linked account and revoke its open sessions.
+  const legacy = await invoke('HR','/employee-management',{action:'create',...profile,email:'legacy-delete@example.invalid',employeeCode:'3333333',operationKey:randomUUID()});
+  const legacyIds = legacy.result as typeof result;
+  const legacyLogin = await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({username:'3333333',password:'17081995'})}),200);
+  const legacyCookie = legacyLogin.headers.get('Set-Cookie')!.split(';')[0]!;
+  await check(app.request('/auth/me',{headers:{Cookie:legacyCookie}}),200);
+  const deleteEmployee = (role: UserRole, id: string) => app.request('/employees/'+id,{method:'DELETE',headers:{Origin:origin,Cookie:cookies.get(role)!}});
+  await check(deleteEmployee('EMPLOYEE',legacyIds.employee.id),403);
+  await check(deleteEmployee('HR',legacyIds.employee.id),200);
+  const [afterDelete] = await admin`select e.is_active as employee_active,u.is_active as user_active,
+    (select count(*) from public.app_sessions s where s.user_id=u.id and s.revoked_at is null)::int as open_sessions
+    from public.employees e join public.users u on u.id=${legacyIds.user.id} where e.id=${legacyIds.employee.id}`;
+  assert.deepEqual({...afterDelete},{employee_active:false,user_active:false,open_sessions:0});
+  await check(app.request('/auth/me',{headers:{Cookie:legacyCookie}}),401);
+  await check(app.request('/trfs',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','If-Match':'"0"',Cookie:legacyCookie},body:JSON.stringify({draft:true})}),401);
+  await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({username:'3333333',password:'17081995'})}),401);
+  assert.equal((await admin`select count(*)::int as n from public.employee_management_audit where employee_id=${legacyIds.employee.id} and action='SET_ACTIVE'`)[0]?.n,1);
   // #66: onboarding -> initial Site In -> Site Out -> Leave Start -> Return, all through the API.
   const first = (await invoke('HR','/employee-management',{action:'create',...profile,email:'initial-site-in@example.invalid',employeeCode:'5555555',operationKey:randomUUID()})).result as typeof result;
   const cycleId = first.site_cycle.id;
@@ -148,6 +165,32 @@ try {
   await admin`update public.trfs set status='CANCELLED' where id=${liveTrf!.id}`;
   await invoke('HR','/employee-management',{action:'set_active',employeeId:cancelledOnly.employee.id,isActive:false,operationKey:randomUUID(),remarks:'Only cancelled TRFs'});
   assert.deepEqual({...(await admin`select e.is_active as e,u.is_active as u from public.employees e join public.users u on u.id=${cancelledOnly.user.id} where e.id=${cancelledOnly.employee.id}`)[0]},{e:false,u:false});
+  // Every account mapped to an employee must lose access, including promoted and secondary accounts.
+  for (const mapping of ['promoted', 'multiple'] as const) {
+    const employeeCode = mapping === 'promoted' ? '6666666' : '7777777';
+    const mapped = (await invoke('HR','/employee-management',{action:'create',...profile,
+      employeeCode,email:`${mapping}@example.invalid`,operationKey:randomUUID()})).result as typeof result;
+    const login = await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},
+      body:JSON.stringify({username:employeeCode,password:'17081995'})}),200);
+    const mappedCookies = [login.headers.get('Set-Cookie')!.split(';')[0]!];
+    // Existing mappings from before role-prerequisite validation must also be revoked.
+    if (mapping === 'promoted') {
+      await admin`update public.users set role='HOD',department='HRMD' where id=${mapped.user.id}`;
+    } else {
+      const secondaryUsername = 'secondary-'+randomUUID();
+      await admin`insert into public.users(username,email,role,employee_id,password_hash,is_active,must_change_password)
+        select ${secondaryUsername},'secondary@example.invalid','EMPLOYEE',employee_id,password_hash,true,false
+        from public.users where id=${mapped.user.id}`;
+      const secondaryLogin = await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},
+        body:JSON.stringify({username:secondaryUsername,password:'17081995'})}),200);
+      mappedCookies.push(secondaryLogin.headers.get('Set-Cookie')!.split(';')[0]!);
+    }
+    for (const cookie of mappedCookies) await check(app.request('/auth/me',{headers:{Cookie:cookie}}),200);
+    await check(deleteEmployee('HR',mapped.employee.id),200);
+    assert.equal((await admin`select count(*)::int as n from public.users where employee_id=${mapped.employee.id} and is_active=true`)[0]?.n,0,
+      `${mapping}: deactivation must disable every mapped account`);
+    for (const cookie of mappedCookies) await check(app.request('/auth/me',{headers:{Cookie:cookie}}),401);
+  }
   const adminEmployee = (adminOnboard.result as typeof result).employee.id;
   await invoke('HR','/employee-management',{action:'update',...profile,email:'admin-onboarded@example.invalid',employeeId:adminEmployee,operationKey:randomUUID()});
   for(const isActive of [false,true]) await invoke('SUPER_ADMIN','/employee-management',{action:'set_active',employeeId:adminEmployee,isActive,operationKey:randomUUID(),remarks:'Admin activation test'});
