@@ -67,7 +67,8 @@ export const createWorkflowService = (db: ReturnType<typeof openDatabase>) => ({
       const input = parse(verifySchema, body);
       note = input.remarks;
       action = input.decision === 'YES' ? 'VERIFY' : 'REVISE';
-      remarks = input.remarks || `Verified by ${actor.role}`;
+      // NO sends the TRF back; its history remark becomes the employee's revision note.
+      remarks = input.remarks || (input.decision === 'YES' ? `Verified by ${actor.role}` : 'Dikembalikan oleh Admin Dept untuk revisi');
       payload.admin_dept_verify = tx.json({ verified: input.decision === 'YES', verifiedAt: stamp,
         verifierId: actor.id, verifierName: actor.displayName, remarks: input.remarks });
     } else if (kind === 'edit-approve') {

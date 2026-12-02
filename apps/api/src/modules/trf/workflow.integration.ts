@@ -197,6 +197,13 @@ try {
   await expectStatus(request('ADMIN_DEPT', revision, 'verify', { decision: 'NO', remarks: 'Lengkapi tanggal pulang' }), 200);
   const revise = await latestFor(revision, users.get('EMPLOYEE')!);
   assert.match(revise?.title ?? '', /perlu direvisi/); assert.equal(revise?.message, 'Lengkapi tanggal pulang');
+  // The TRF carries the reason of whoever sent it back, for the edit page banner.
+  const detail = async (id: string) => (await (await app.request('/trfs/' + id, { headers: { Cookie: cookies.get('EMPLOYEE')! } })).json()) as { revisionNote?: string };
+  assert.equal((await detail(revision)).revisionNote, 'Lengkapi tanggal pulang');
+  const hodRevision = await fixture('PENDING_APPROVAL');
+  await expectStatus(request('HOD', hodRevision, 'revise', { remarks: 'Tanggal perlu disesuaikan' }), 200);
+  assert.equal((await detail(hodRevision)).revisionNote, 'Tanggal perlu disesuaikan', 'a HOD revision shows the HOD reason, not Admin Dept remarks');
+  assert.equal((await detail(chain)).revisionNote, undefined, 'only NEEDS_REVISION TRFs carry a note');
   await admin`delete from public.users where id=${otherHod}`;
   assert.equal(processed.status, 'GA_PROCESSED'); assert.equal(processed.lumpsumAmount, 200_000);
   assert.equal(processed.gaProcess.voucherDetails.transportation, 'Car'); assert.equal(processed.gaProcess.remarksToEmployee, 'Ready');

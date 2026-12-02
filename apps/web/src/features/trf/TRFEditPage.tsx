@@ -297,9 +297,10 @@ const TRFEditPage: React.FC = () => {
                 TRF ini dikembalikan untuk revisi
               </p>
 
-              {trf.adminDeptVerify?.remarks && (
+              {/* Any approver can send a TRF back; the reason comes from that step, not from Admin Dept. */}
+              {trf.revisionNote && (
                 <p className="text-sm text-amber-800 mt-1">
-                  Catatan: "{trf.adminDeptVerify.remarks}"
+                  Alasan revisi: "{trf.revisionNote}"
                 </p>
               )}
             </div>

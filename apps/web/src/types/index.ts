@@ -202,6 +202,8 @@ export interface TRF {
   
   // Legacy / Nested Workflow Data (Jika masih dipakai)
   adminDeptVerify?: AdminDeptVerify;
+  /** Reason given by whoever sent the TRF back (only while NEEDS_REVISION). */
+  revisionNote?: string;
   parallelApproval?: ParallelApproval;
   pmApproval?: PMApproval;
   gaProcess?: GAProcess;
