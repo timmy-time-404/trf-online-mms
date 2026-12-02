@@ -109,6 +109,23 @@ try {
   const adminOnboard = await invoke('SUPER_ADMIN','/employee-management',{action:'create',...profile,email:'admin-onboarded@example.invalid',employeeCode:'7654321',operationKey:randomUUID()});
   // 0015: onboarding accepts an email another employee already uses.
   await invoke('HR','/employee-management',{action:'create',...profile,employeeCode:'2222222',operationKey:randomUUID()});
+  // #67: DELETE /employees/:id must deactivate the linked account and revoke its open sessions.
+  const legacy = await invoke('HR','/employee-management',{action:'create',...profile,email:'legacy-delete@example.invalid',employeeCode:'3333333',operationKey:randomUUID()});
+  const legacyIds = legacy.result as typeof result;
+  const legacyLogin = await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({username:'3333333',password:'17081995'})}),200);
+  const legacyCookie = legacyLogin.headers.get('Set-Cookie')!.split(';')[0]!;
+  await check(app.request('/auth/me',{headers:{Cookie:legacyCookie}}),200);
+  const deleteEmployee = (role: UserRole, id: string) => app.request('/employees/'+id,{method:'DELETE',headers:{Origin:origin,Cookie:cookies.get(role)!}});
+  await check(deleteEmployee('EMPLOYEE',legacyIds.employee.id),403);
+  await check(deleteEmployee('HR',legacyIds.employee.id),200);
+  const [afterDelete] = await admin`select e.is_active as employee_active,u.is_active as user_active,
+    (select count(*) from public.app_sessions s where s.user_id=u.id and s.revoked_at is null)::int as open_sessions
+    from public.employees e join public.users u on u.id=${legacyIds.user.id} where e.id=${legacyIds.employee.id}`;
+  assert.deepEqual({...afterDelete},{employee_active:false,user_active:false,open_sessions:0});
+  await check(app.request('/auth/me',{headers:{Cookie:legacyCookie}}),401);
+  await check(app.request('/trfs',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','If-Match':'"0"',Cookie:legacyCookie},body:JSON.stringify({draft:true})}),401);
+  await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({username:'3333333',password:'17081995'})}),401);
+  assert.equal((await admin`select count(*)::int as n from public.employee_management_audit where employee_id=${legacyIds.employee.id} and action='SET_ACTIVE'`)[0]?.n,1);
   const adminEmployee = (adminOnboard.result as typeof result).employee.id;
   await invoke('HR','/employee-management',{action:'update',...profile,email:'admin-onboarded@example.invalid',employeeId:adminEmployee,operationKey:randomUUID()});
   for(const isActive of [false,true]) await invoke('SUPER_ADMIN','/employee-management',{action:'set_active',employeeId:adminEmployee,isActive,operationKey:randomUUID(),remarks:'Admin activation test'});

@@ -16,3 +16,9 @@ export const update = async (sql: Connection, id: string, fields: Record<string,
 export const deactivate = async (sql: Connection, id: string) => {
   const [row] = await sql`update public.employees set is_active=false where id=${id} returning id`; return row;
 };
+/** Same matching as set_employee_management_active: the EMPLOYEE account linked by employee_id, user_id or code. */
+export const hasLinkedAccount = async (sql: Connection, employee: Record<string, unknown>) => {
+  const [row] = await sql`select 1 as found from public.users u where u.role='EMPLOYEE'
+    and (u.employee_id=${String(employee.id)} or u.id=${(employee.user_id as string | null) ?? null} or u.username=${String(employee.employee_code)}) limit 1`;
+  return Boolean(row);
+};
