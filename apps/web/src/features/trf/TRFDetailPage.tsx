@@ -14,7 +14,7 @@ import ExportTRFButton from '@/features/trf/components/ExportTRFButton';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Banknote } from 'lucide-react';
 
-const TRFDetailPage: React.FC = () => {
+const TRFDetailContent: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { getTRFById, deleteTRF, fetchAllData } = useTRFStore();
@@ -159,4 +159,8 @@ const TRFDetailPage: React.FC = () => {
   );
 };
 
-export default TRFDetailPage;
+export default function TRFDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  // Navigation between records must also discard the previous record's open confirmation dialogs.
+  return <TRFDetailContent key={id} />;
+}
