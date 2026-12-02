@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { loginAs, USERS } from './helpers';
+import { cardButton, loginAs, submitTRF, verifyYes, USERS } from './helpers';
 
 test('repeated TRF controls have distinct names and labels focus the correct row', async ({ browser }) => {
   const page = await loginAs(browser, USERS.employee);
@@ -46,12 +46,28 @@ test('repeated TRF controls have distinct names and labels focus the correct row
 });
 
 test('GA processing upload slots and notes have accessible labels', async ({ browser }) => {
+  const { number } = await submitTRF(browser, 'E2E: GA processing accessible labels');
+  await verifyYes(browser, number);
+  for (const username of [USERS.hod, USERS.hr, USERS.pm]) {
+    const approver = await loginAs(browser, username);
+    await approver.goto('/approvals');
+    await cardButton(approver, number, 'Approve').click();
+    const approval = approver.getByRole('dialog');
+    if (username === USERS.hr) {
+      await approval.getByRole('combobox').click();
+      await approver.getByRole('option').first().click();
+      await approval.getByRole('button', { name: 'Approve & Save Lumpsum' }).click();
+    } else {
+      await approval.getByLabel('Catatan (opsional)').fill('E2E: approve label fixture');
+      await approval.getByRole('button', { name: 'Approve', exact: true }).click();
+    }
+    await expect(approver.getByText(`TRF ${number} berhasil disetujui.`)).toBeVisible();
+    await approver.context().close();
+  }
   const page = await loginAs(browser, USERS.ga);
   await page.goto('/process');
-  const process = page.getByRole('button', { name: 'Process', exact: true }).first();
-  await expect(process).toBeVisible();
-  await process.click();
-  const dialog = page.getByRole('dialog', { name: /Process TRF/ });
+  await cardButton(page, number, 'Process').click();
+  const dialog = page.getByRole('dialog', { name: `Process TRF ${number}` });
   await expect(dialog).toBeVisible();
   for (const slot of ['Hotel Voucher', 'Flight Ticket', 'Ship Ticket']) {
     const input = dialog.getByLabel(slot);
