@@ -1,5 +1,8 @@
 services:
   api:
+    # Base Compose starts before migration; the runtime overlay gates on database readiness.
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/health/ready', {signal: AbortSignal.timeout(3000)}).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
     environment:
       DB_HOST: db
       DB_NAME: trf
@@ -22,6 +25,10 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+  gateway:
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8080/api/health/ready]
 
 secrets:
   runtime_password:

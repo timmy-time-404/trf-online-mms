@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Download } from 'lucide-react';
 import { toast } from 'sonner';
@@ -37,15 +37,22 @@ const ReportsPage: React.FC = () => {
   const [from, setFrom] = useState(addDays(today, -89));
   const [to, setTo] = useState(today);
   const [items, setItems] = useState<LeadTimeItem[] | null>(null);
+  const [error, setError] = useState(false);
 
-  const load = useCallback(async () => {
+  useEffect(() => {
+    let current = true;
     setItems(null);
-    try {
-      const result = await apiRequest<{ items: LeadTimeItem[] }>(`/reports/lead-time?${new URLSearchParams({ from, to })}`);
-      setItems(result.items);
-    } catch { setItems([]); }
+    setError(false);
+    void (async () => {
+      try {
+        const result = await apiRequest<{ items: LeadTimeItem[] }>(`/reports/lead-time?${new URLSearchParams({ from, to })}`);
+        if (current) setItems(result.items);
+      } catch {
+        if (current) { setError(true); setItems([]); }
+      }
+    })();
+    return () => { current = false; };
   }, [from, to]);
-  useEffect(() => { void load(); }, [load]);
 
   const done = useMemo(() => (items ?? []).filter((item) => item.outcome === 'DONE'), [items]);
   const summary = useMemo(() => ({
@@ -58,7 +65,7 @@ const ReportsPage: React.FC = () => {
   }), [items, done]);
 
   const exportExcel = async () => {
-    if (!items?.length) return;
+    if (!items?.length || error) return;
     try {
       const { default: writeXlsxFile } = await import('write-excel-file/browser');
       const header = ['No. TRF', 'Karyawan', 'Department', 'Dibuat', 'Status', ...STAGES.map((s) => s.label), 'Total (hari kerja)', `Lewat target ${LEAD_TIME_TARGET_DAYS} hari`];
@@ -69,7 +76,7 @@ const ReportsPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" aria-busy={items === null}>
       <div>
         <h1 className="text-2xl font-bold text-gray-900">Laporan Lead Time</h1>
         <p className="text-gray-500">
@@ -87,7 +94,7 @@ const ReportsPage: React.FC = () => {
           <Label htmlFor="lead-to">sampai</Label>
           <Input id="lead-to" type="date" value={to} min={from} max={today} onChange={(e) => e.target.value && setTo(e.target.value)} />
         </div>
-        <Button variant="outline" onClick={() => void exportExcel()} disabled={!items?.length}>
+        <Button variant="outline" onClick={() => void exportExcel()} disabled={!items?.length || error}>
           <Download className="mr-2 h-4 w-4" /> Ekspor Excel
         </Button>
       </div>
@@ -101,7 +108,7 @@ const ReportsPage: React.FC = () => {
         ].map(([title, value, note]) => (
           <Card key={title}>
             <CardHeader className="pb-2"><CardTitle className="text-sm font-medium text-gray-500">{title}</CardTitle></CardHeader>
-            <CardContent><p className="text-2xl font-bold">{value}</p><p className="text-xs text-gray-500">{note}</p></CardContent>
+            <CardContent><p className="text-2xl font-bold">{items === null || error ? '—' : value}</p><p className="text-xs text-gray-500">{items === null ? 'Memuat laporan...' : error ? 'Laporan gagal dimuat' : note}</p></CardContent>
           </Card>
         ))}
       </div>
@@ -109,7 +116,7 @@ const ReportsPage: React.FC = () => {
       <Card>
         <CardHeader><CardTitle className="text-base">Rata-rata per tahap (TRF selesai)</CardTitle></CardHeader>
         <CardContent className="space-y-2">
-          {summary.stages.map(({ label, days }) => (
+          {items !== null && !error && summary.stages.map(({ label, days }) => (
             <div key={label} className="flex items-center gap-3 text-sm">
               <span className="w-24 shrink-0">{label}</span>
               <div className="h-2 flex-1 rounded bg-gray-100">
@@ -118,13 +125,14 @@ const ReportsPage: React.FC = () => {
               <span className="w-20 text-right tabular-nums">{formatDays(days)} hari</span>
             </div>
           ))}
-          <p className="pt-2 text-xs text-gray-500">* Waktu di karyawan untuk revisi ditampilkan, tetapi tidak dihitung dalam lead time.</p>
+          {items !== null && !error && <p className="pt-2 text-xs text-gray-500">* Waktu di karyawan untuk revisi ditampilkan, tetapi tidak dihitung dalam lead time.</p>}
         </CardContent>
       </Card>
 
       <Card>
         <CardContent className="overflow-x-auto p-0">
           {items === null ? <p className="p-6 text-gray-500">Memuat laporan...</p>
+            : error ? <p className="p-6 text-red-700" role="alert">Gagal memuat laporan. Muat ulang halaman atau pilih rentang tanggal lain.</p>
             : !items.length ? <p className="p-6 text-gray-500">Tidak ada TRF yang dibuat pada rentang tanggal ini.</p> : (
             <table className="w-full text-sm">
               <thead className="bg-gray-50 text-left text-gray-600">

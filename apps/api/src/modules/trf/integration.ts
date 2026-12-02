@@ -144,7 +144,16 @@ try {
   assert.equal(mine?.outcome, 'OPEN', 'a submitted TRF is still open');
   assert.equal(typeof mine?.stages.ADMIN_DEPT, 'number');
   await expectStatus(report('PM', '?from=2026-12-31&to=2026-01-01'), 400);
-  // Backend M6: readiness reports that the API can reach PostgreSQL.
+  // Runtime readiness must reject a missing business grant while liveness stays up.
+  await expectStatus(Promise.resolve(app.request('/health')), 200);
+  await expectStatus(Promise.resolve(app.request('/health/ready')), 200);
+  await admin`revoke select on public.trfs from trf_auth_runtime`;
+  try {
+    await expectStatus(Promise.resolve(app.request('/health/ready')), 503);
+    await expectStatus(Promise.resolve(app.request('/health')), 200);
+  } finally {
+    await admin`grant select on public.trfs to trf_auth_runtime`;
+  }
   await expectStatus(Promise.resolve(app.request('/health/ready')), 200);
   for (const invalid of [
     { purposeRemarks: ' ' }, { startDate: '2026-02-30' }, { endDate: '2026-11-30' },
@@ -170,6 +179,23 @@ try {
   // D9: deletion belongs to the owner, even when another role sees the draft.
   await expectStatus(request('HOD', '/' + createdTRFs[1], 'DELETE'), 403);
   await expectStatus(request('HOD', '/' + createdTRFs[1]), 200);
+  // Cancellation metadata is sourced from the single matching history event, after detail visibility.
+  const cancelled = await (await expectStatus(request('EMPLOYEE', '/' + created.id + '/cancel', 'POST',
+    { remarks: 'WP1 cancellation reason' }), 200)).json() as { cancellation?: { reason: string; actorName: string; cancelledAt: string } };
+  assert.equal(cancelled.cancellation?.reason, 'WP1 cancellation reason');
+  assert.ok(cancelled.cancellation?.cancelledAt);
+  for (const role of ['EMPLOYEE', 'HOD', 'HR', 'PM', 'GA', 'SUPER_ADMIN']) {
+    const detail = await (await expectStatus(request(role, '/' + created.id), 200)).json() as typeof cancelled;
+    assert.equal(detail.cancellation?.reason, 'WP1 cancellation reason');
+    assert.equal(detail.cancellation?.actorName, cancelled.cancellation?.actorName);
+    assert.equal(detail.cancellation?.cancelledAt, cancelled.cancellation?.cancelledAt);
+    checks += 3;
+  }
+  await expectStatus(request('EMPLOYEE', '/' + createdTRFs[2]), 404);
+  await admin`update public.trfs set status='CANCELLED' where id=${createdTRFs[1]!}`;
+  const legacyCancellation = await (await expectStatus(request('HOD', '/' + createdTRFs[1]), 200)).json() as { cancellation: unknown };
+  assert.equal(legacyCancellation.cancellation, null);
+  checks += 2;
   // A failed history insert must also roll back the newly created request.
   await admin`revoke insert on public.status_history from trf_auth_runtime`;
   try {
