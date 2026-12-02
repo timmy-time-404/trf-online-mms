@@ -450,7 +450,7 @@ export const useTRFStore = create<TRFState>()(
   const allTRFs = get().trfs;
   const employees = get().employees;
 
-  let filtered: TRF[] = [];
+  let filtered: TRF[];
 
   switch (user.role) {
     /*

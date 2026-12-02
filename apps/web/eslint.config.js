@@ -25,6 +25,11 @@ export default defineConfig([
         'error',
         { allowConstantExport: true, allowExportNames: ['badgeVariants', 'buttonVariants'] },
       ],
+      // New in eslint-plugin-react-hooks 7.1 (React Compiler advice, not bugs). They flag 21
+      // existing data-loading effects; refactoring those safely needs E2E tests first, so the
+      // rules stay off until that clean-up lands as its own change.
+      'react-hooks/set-state-in-effect': 'off',
+      'react-hooks/static-components': 'off',
       // `const { _id, ...rest } = obj` is the idiomatic way to omit a field.
       '@typescript-eslint/no-unused-vars': [
         'error',

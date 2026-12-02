@@ -9,7 +9,11 @@ Perubahan yang terlihat oleh pengguna dan operator, terbaru di atas. Setiap rili
 - Jejak audit perubahan user, karyawan, dan hotel (#35).
 - `/api/health/ready` untuk mengecek koneksi database (#35).
 - Log API berformat JSON dengan Request ID di setiap respons, serta pencatatan error dari browser (#40, #41).
-- Runbook operasional dan checklist rilis (`docs/runbook.md`).
+- Runbook operasional dan checklist rilis (`docs/runbook.md`) (#43).
+- Laporan Lead Time di menu **Laporan Lead Time** (HR, PM, SUPER_ADMIN): lead time per TRF dan per tahap dalam hari kerja WITA, target 4 hari, dan ekspor Excel (#46).
+- Verifikasi nomor WhatsApp dengan kode OTP saat login pertama dan saat nomor diubah. Aktif hanya dengan `PHONE_VERIFICATION=required` (#49).
+- `WA_MODE=all` untuk mengirim WhatsApp ke semua karyawan di production. Default tetap `allowlist` (#44).
+- Skrip reset go-live (`deploy/golive-reset.sh`) untuk mengosongkan database UAT menjadi production, dengan langkah go-live dan target pemulihan di `docs/deployment.md` (#47).
 
 ### Diubah
 - Link dokumen WhatsApp berlaku 72 jam (sebelumnya 7 hari), dan otomatis tidak berlaku setelah GA mengganti dokumennya (#35).
@@ -17,10 +21,15 @@ Perubahan yang terlihat oleh pengguna dan operator, terbaru di atas. Setiap rili
 - Pesan aplikasi seragam dalam bahasa Indonesia (#39).
 - Halaman yang error tidak lagi menutup menu. Pesan error membedakan koneksi putus, akses ditolak, dan server bermasalah (#41).
 - Rilis ke production menunggu tes integrasi database (#42).
+- Daftar TRF menampilkan TRF selesai dari 12 bulan terakhir, dengan pilihan **Semua waktu**. TRF yang masih berjalan selalu tampil. Halaman detail TRF menampilkan "TRF tidak ditemukan", bukan "Loading" selamanya (#45).
+- Password awal karyawan adalah tanggal lahir (`DDMMYYYY`), yang wajib diganti saat login pertama. Form karyawan meminta tanggal lahir (#48).
+- Satu email boleh dipakai beberapa akun. Username tetap unik dan tetap dipakai untuk login (#50).
 
 ### Keamanan
 - Database menolak TRF tanpa karyawan yang valid, role yang tidak dikenal, dan penghapusan TRF selain draft. Fungsi database tidak lagi berjalan dengan hak superuser (#35).
 - Tombol ikon memiliki label untuk screen reader (#37).
+- Password awal yang tidak dipakai selama 7 hari tidak berlaku lagi, dan HR harus melakukan reset (#48).
+- Nomor HP pribadi dihapus dari `deploy/.env.example` (#44).
 
 ## v-202611260135-c7c9e93 — 26 November 2026 (#34)
 
