@@ -20,6 +20,8 @@ jobs:
       COMPOSE_FILE: deploy/compose.yaml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verify release readiness and rollback decisions without deployment
+        run: sh deploy/release.test.sh
       - name: Create temporary database secret
         # Root-owned like on the VPS: db-tools runs as root without CAP_DAC_OVERRIDE.
         run: sudo sh deploy/init-secrets.sh
@@ -27,6 +29,7 @@ jobs:
         run: |
           docker compose config --quiet
           APP_DOMAIN=example.org docker compose -f deploy/compose.yaml -f deploy/compose.domain.yaml config --quiet
+          APP_DOMAIN=example.org docker compose -f deploy/compose.yaml -f deploy/compose.auth.yaml -f deploy/compose.domain.yaml config --quiet
       - name: Build and start private foundation
         run: docker compose up --build --detach --wait --wait-timeout 120
       - name: Migrate, verify schema, and seed disposable test data
@@ -64,6 +67,21 @@ jobs:
             exit 1
           fi
           docker compose exec -T db psql -X -U trf_owner -d trf -v ON_ERROR_STOP=1 < db/tests/seed-contract.sql
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Browser tests (TRF approval, revision, Early Recall to OS)
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile --filter @trf/e2e
+          pnpm --filter @trf/e2e exec playwright install --with-deps chromium
+          # The browser reaches the gateway as http://localhost:8080, so the API must accept that origin.
+          APP_DOMAIN=meong-mms.org APP_ORIGIN=http://localhost:8080 docker compose -f deploy/compose.yaml -f deploy/compose.auth.yaml up -d --wait --wait-timeout 60
+          sudo install -m 644 deploy/secrets/dummy-accounts.json "$RUNNER_TEMP/e2e-accounts.json"
+          E2E_BASE_URL=http://localhost:8080 E2E_ACCOUNTS="$RUNNER_TEMP/e2e-accounts.json" pnpm --filter @trf/e2e e2e
       - name: Go-live reset leaves an empty production database
         shell: bash
         run: |
@@ -84,6 +102,7 @@ jobs:
         run: |
           set -euo pipefail
           curl --fail --silent http://127.0.0.1:8080/api/health | python3 -c 'import json,sys; assert json.load(sys.stdin) == {"status": "ok"}'
+          curl --fail --silent http://127.0.0.1:8080/api/health/ready | python3 -c 'import json,sys; assert json.load(sys.stdin) == {"status": "ok"}'
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8080/)" = 200
           curl --fail --silent http://127.0.0.1:8080/trf/new | grep -q '<div id="root"></div>'
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8080/api/missing)" = 404

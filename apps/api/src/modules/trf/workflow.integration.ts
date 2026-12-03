@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
-import { USER_ROLES, TRF_STATUSES, type UserRole, type WorkflowAction } from '@trf/shared';
+import { USER_ROLES, TRF_STATUSES, addDays, businessDate, type UserRole, type WorkflowAction } from '@trf/shared';
 import { openDatabase } from '../../db/connection.ts';
 import { createApp } from '../../app.ts';
 
@@ -114,8 +114,10 @@ try {
   }
   assert.equal(transitions, 25);
   const resubmit = await fixture('NEEDS_REVISION');
+  await admin`update public.trfs set urgency_reference_date=current_date-1 where id=${resubmit}`;
   await expectStatus(request('EMPLOYEE', resubmit, 'resubmit'), 200);
   await assertMutation(resubmit, 'SUBMITTED', 'EMPLOYEE');
+  assert.equal((await admin`select urgency_reference_date from public.trfs where id=${resubmit}`)[0]?.urgency_reference_date,null);
   const no = await fixture('SUBMITTED');
   await expectStatus(request('ADMIN_DEPT', no, 'verify', { decision: 'NO' }), 200);
   assert.equal((await assertMutation(no, 'NEEDS_REVISION', 'ADMIN_DEPT')).admin_dept_verify.verified, false);
@@ -146,6 +148,35 @@ try {
     const [history] = await admin`select * from public.status_history where trf_id=${id}`;
     if (role === 'GA') assert.equal(history?.old_status, history?.new_status);
     await expectStatus(request(role, await fixture('SUBMITTED'), 'edit-approve', { updates: edits }), 409);
+  }
+  // Submitted H-20, reviewed H-5: an unchanged date cannot become a late submission.
+  for (const role of ['HR', 'GA'] as const) {
+    const id = await fixture(role === 'HR' ? 'HOD_APPROVED' : 'PM_APPROVED');
+    await admin`update public.trfs set start_date=${addDays(businessDate(),5)},
+      end_date=${addDays(businessDate(),6)},submitted_at=now()-interval '15 days',late_submission_reason=null where id=${id}`;
+    const before = await expectStatus(app.request('/trfs/' + id, { headers: { Cookie:cookies.get(role)! } }),200);
+    assert.equal((await before.json() as {urgent:boolean}).urgent,false);
+    await expectStatus(request(role,id,'edit-approve',{updates:{purposeRemarks:'Reviewed on H-5'},
+      note:'No date change',...(role === 'HR' ? {lumpsum:{amount:75_000,note:''}} : {})}),200);
+    const [saved] = await admin`select start_date::text,late_submission_reason from public.trfs where id=${id}`;
+    assert.equal(saved?.start_date,addDays(businessDate(),5));
+    assert.equal(saved?.late_submission_reason,null);
+    if (role === 'GA') {
+      await expectStatus(request(role,id,'edit-approve',{
+        updates:{startDate:addDays(businessDate(),4)},note:'Changed date'}),400);
+      const shifted = await expectStatus(request(role,id,'edit-approve',{
+        updates:{startDate:addDays(businessDate(),4),lateSubmissionReason:'Changed trip date'},note:'Changed date'}),200);
+      assert.equal((await shifted.json() as {urgent:boolean}).urgent,true,'Changed-date validation and DTO use the same date');
+      const [afterShift] = await admin`select submitted_at,urgency_reference_date::text as reference from public.trfs where id=${id}`;
+      assert.equal(afterShift?.reference,businessDate());
+      assert.ok(new Date(afterShift!.submitted_at).getTime()<Date.now()-14*86_400_000,'Approver edits preserve the actual submission time');
+      const reviewedAgain = await expectStatus(request(role,id,'edit-approve',{
+        updates:{purposeRemarks:'Reviewed again after date change'},note:'Keep stored urgency basis'}),200);
+      assert.equal((await reviewedAgain.json() as {urgent:boolean}).urgent,true);
+      const [afterReview] = await admin`select submitted_at,urgency_reference_date::text as reference from public.trfs where id=${id}`;
+      assert.equal(afterReview?.reference,afterShift?.reference);
+      assert.equal(new Date(afterReview!.submitted_at).getTime(),new Date(afterShift!.submitted_at).getTime());
+    }
   }
   await expectStatus(request('HR', await fixture('HOD_APPROVED'), 'edit-approve', { updates: edits }), 400);
   await expectStatus(request('GA', await fixture('PM_APPROVED'), 'edit-approve', { updates: { status: 'GA_PROCESSED' } }), 400);
@@ -197,6 +228,13 @@ try {
   await expectStatus(request('ADMIN_DEPT', revision, 'verify', { decision: 'NO', remarks: 'Lengkapi tanggal pulang' }), 200);
   const revise = await latestFor(revision, users.get('EMPLOYEE')!);
   assert.match(revise?.title ?? '', /perlu direvisi/); assert.equal(revise?.message, 'Lengkapi tanggal pulang');
+  // The TRF carries the reason of whoever sent it back, for the edit page banner.
+  const detail = async (id: string) => (await (await app.request('/trfs/' + id, { headers: { Cookie: cookies.get('EMPLOYEE')! } })).json()) as { revisionNote?: string };
+  assert.equal((await detail(revision)).revisionNote, 'Lengkapi tanggal pulang');
+  const hodRevision = await fixture('PENDING_APPROVAL');
+  await expectStatus(request('HOD', hodRevision, 'revise', { remarks: 'Tanggal perlu disesuaikan' }), 200);
+  assert.equal((await detail(hodRevision)).revisionNote, 'Tanggal perlu disesuaikan', 'a HOD revision shows the HOD reason, not Admin Dept remarks');
+  assert.equal((await detail(chain)).revisionNote, undefined, 'only NEEDS_REVISION TRFs carry a note');
   await admin`delete from public.users where id=${otherHod}`;
   assert.equal(processed.status, 'GA_PROCESSED'); assert.equal(processed.lumpsumAmount, 200_000);
   assert.equal(processed.gaProcess.voucherDetails.transportation, 'Car'); assert.equal(processed.gaProcess.remarksToEmployee, 'Ready');

@@ -109,6 +109,88 @@ try {
   const adminOnboard = await invoke('SUPER_ADMIN','/employee-management',{action:'create',...profile,email:'admin-onboarded@example.invalid',employeeCode:'7654321',operationKey:randomUUID()});
   // 0015: onboarding accepts an email another employee already uses.
   await invoke('HR','/employee-management',{action:'create',...profile,employeeCode:'2222222',operationKey:randomUUID()});
+  // #67: DELETE /employees/:id must deactivate the linked account and revoke its open sessions.
+  const legacy = await invoke('HR','/employee-management',{action:'create',...profile,email:'legacy-delete@example.invalid',employeeCode:'3333333',operationKey:randomUUID()});
+  const legacyIds = legacy.result as typeof result;
+  const legacyLogin = await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({username:'3333333',password:'17081995'})}),200);
+  const legacyCookie = legacyLogin.headers.get('Set-Cookie')!.split(';')[0]!;
+  await check(app.request('/auth/me',{headers:{Cookie:legacyCookie}}),200);
+  const deleteEmployee = (role: UserRole, id: string) => app.request('/employees/'+id,{method:'DELETE',headers:{Origin:origin,Cookie:cookies.get(role)!}});
+  await check(deleteEmployee('EMPLOYEE',legacyIds.employee.id),403);
+  await check(deleteEmployee('HR',legacyIds.employee.id),200);
+  const [afterDelete] = await admin`select e.is_active as employee_active,u.is_active as user_active,
+    (select count(*) from public.app_sessions s where s.user_id=u.id and s.revoked_at is null)::int as open_sessions
+    from public.employees e join public.users u on u.id=${legacyIds.user.id} where e.id=${legacyIds.employee.id}`;
+  assert.deepEqual({...afterDelete},{employee_active:false,user_active:false,open_sessions:0});
+  await check(app.request('/auth/me',{headers:{Cookie:legacyCookie}}),401);
+  await check(app.request('/trfs',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','If-Match':'"0"',Cookie:legacyCookie},body:JSON.stringify({draft:true})}),401);
+  await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({username:'3333333',password:'17081995'})}),401);
+  assert.equal((await admin`select count(*)::int as n from public.employee_management_audit where employee_id=${legacyIds.employee.id} and action='SET_ACTIVE'`)[0]?.n,1);
+  // #66: onboarding -> initial Site In -> Site Out -> Leave Start -> Return, all through the API.
+  const first = (await invoke('HR','/employee-management',{action:'create',...profile,email:'initial-site-in@example.invalid',employeeCode:'5555555',operationKey:randomUUID()})).result as typeof result;
+  const cycleId = first.site_cycle.id;
+  const readCycle = async () => (await admin`select status,actual_site_in::text as actual_site_in from public.employee_site_cycles where id=${cycleId}`)[0]!;
+  assert.equal((await readCycle()).status,'PLANNED');
+  assert.equal((await readCycle()).actual_site_in,null);
+  await invoke('HR','/roster-operations',{action:'confirm_site_out',siteCycleId:cycleId,actualSiteOut:'2026-12-01',remarks:'Too early'},409);
+  const queueToday = async () => ((await invoke('GA','/roster-operations',{action:'queue',asOfDate:'2026-12-02'})).items as {site_cycle_id:string;action_code:string}[]).filter((i) => i.site_cycle_id===cycleId);
+  assert.deepEqual((await queueToday()).map((i) => i.action_code),['SITE_IN_CONFIRMATION_REQUIRED']);
+  const siteIn = (role: UserRole, actualSiteIn: string, status: number, remarks = 'Arrived') => invoke(role,'/roster-operations',{action:'confirm_site_in',siteCycleId:cycleId,actualSiteIn,remarks},status);
+  await siteIn('EMPLOYEE','2026-10-01',403);
+  await siteIn('HOD','2026-10-01',403);
+  const future = new Date(Date.now()+2*86400000).toISOString().slice(0,10);
+  await siteIn('GA',future,400);
+  await siteIn('GA','2026-10-01',400,'  ');
+  assert.equal((await readCycle()).status,'PLANNED');
+  assert.equal((await admin`select count(*)::int as n from public.employee_site_cycle_history where site_cycle_id=${cycleId}`)[0]?.n,0);
+  // Two simultaneous confirmations produce one movement.
+  const both = await Promise.all([siteIn('GA','2026-10-01',200),siteIn('HR','2026-10-01',200)]);
+  assert.equal(both.length,2);
+  assert.deepEqual({...(await readCycle())},{status:'ON_SITE',actual_site_in:'2026-10-01'});
+  assert.equal((await admin`select count(*)::int as n from public.employee_site_cycle_history where site_cycle_id=${cycleId} and event_type='ACTUAL_SITE_IN_CONFIRMED'`)[0]?.n,1);
+  await siteIn('GA','2026-10-02',400);
+  assert.deepEqual(await queueToday().then((items) => items.filter((i) => i.action_code==='SITE_IN_CONFIRMATION_REQUIRED')),[]);
+  await invoke('GA','/roster-operations',{action:'confirm_site_out',siteCycleId:cycleId,actualSiteOut:'2026-12-01',remarks:'Site out'});
+  await invoke('GA','/roster-operations',{action:'confirm_leave_start',siteCycleId:cycleId,actualLeaveStart:'2026-12-01',remarks:'Leave start'});
+  await invoke('GA','/roster-operations',{action:'confirm_return',siteCycleId:cycleId,returnToSiteDate:'2026-12-02',remarks:'Return'});
+  assert.equal((await admin`select count(*)::int as n from public.employee_site_cycle_history where site_cycle_id=${cycleId}`)[0]?.n >= 4,true);
+  // #68: a CANCELLED TRF is terminal and must not block deactivation; a TRF still in progress must.
+  const cancelledOnly = (await invoke('HR','/employee-management',{action:'create',...profile,email:'cancelled-only@example.invalid',employeeCode:'4444444',operationKey:randomUUID()})).result as typeof result;
+  await admin`insert into public.trfs(employee_id,department,travel_purpose,status,start_date,end_date,purpose_remarks)
+    values (${cancelledOnly.employee.id},'HRMD','TRAINING','CANCELLED','2026-12-01','2026-12-03','Test')`;
+  const [liveTrf] = await admin`insert into public.trfs(employee_id,department,travel_purpose,status,start_date,end_date,purpose_remarks)
+    values (${cancelledOnly.employee.id},'HRMD','TRAINING','PENDING_APPROVAL','2026-12-10','2026-12-12','Test') returning id`;
+  await invoke('HR','/employee-management',{action:'set_active',employeeId:cancelledOnly.employee.id,isActive:false,operationKey:randomUUID(),remarks:'Blocked by live TRF'},409);
+  assert.equal((await admin`select is_active from public.employees where id=${cancelledOnly.employee.id}`)[0]?.is_active,true);
+  await admin`update public.trfs set status='CANCELLED' where id=${liveTrf!.id}`;
+  await invoke('HR','/employee-management',{action:'set_active',employeeId:cancelledOnly.employee.id,isActive:false,operationKey:randomUUID(),remarks:'Only cancelled TRFs'});
+  assert.deepEqual({...(await admin`select e.is_active as e,u.is_active as u from public.employees e join public.users u on u.id=${cancelledOnly.user.id} where e.id=${cancelledOnly.employee.id}`)[0]},{e:false,u:false});
+  // Every account mapped to an employee must lose access, including promoted and secondary accounts.
+  for (const mapping of ['promoted', 'multiple'] as const) {
+    const employeeCode = mapping === 'promoted' ? '6666666' : '7777777';
+    const mapped = (await invoke('HR','/employee-management',{action:'create',...profile,
+      employeeCode,email:`${mapping}@example.invalid`,operationKey:randomUUID()})).result as typeof result;
+    const login = await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},
+      body:JSON.stringify({username:employeeCode,password:'17081995'})}),200);
+    const mappedCookies = [login.headers.get('Set-Cookie')!.split(';')[0]!];
+    // Existing mappings from before role-prerequisite validation must also be revoked.
+    if (mapping === 'promoted') {
+      await admin`update public.users set role='HOD',department='HRMD' where id=${mapped.user.id}`;
+    } else {
+      const secondaryUsername = 'secondary-'+randomUUID();
+      await admin`insert into public.users(username,email,role,employee_id,password_hash,is_active,must_change_password)
+        select ${secondaryUsername},'secondary@example.invalid','EMPLOYEE',employee_id,password_hash,true,false
+        from public.users where id=${mapped.user.id}`;
+      const secondaryLogin = await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},
+        body:JSON.stringify({username:secondaryUsername,password:'17081995'})}),200);
+      mappedCookies.push(secondaryLogin.headers.get('Set-Cookie')!.split(';')[0]!);
+    }
+    for (const cookie of mappedCookies) await check(app.request('/auth/me',{headers:{Cookie:cookie}}),200);
+    await check(deleteEmployee('HR',mapped.employee.id),200);
+    assert.equal((await admin`select count(*)::int as n from public.users where employee_id=${mapped.employee.id} and is_active=true`)[0]?.n,0,
+      `${mapping}: deactivation must disable every mapped account`);
+    for (const cookie of mappedCookies) await check(app.request('/auth/me',{headers:{Cookie:cookie}}),401);
+  }
   const adminEmployee = (adminOnboard.result as typeof result).employee.id;
   await invoke('HR','/employee-management',{action:'update',...profile,email:'admin-onboarded@example.invalid',employeeId:adminEmployee,operationKey:randomUUID()});
   for(const isActive of [false,true]) await invoke('SUPER_ADMIN','/employee-management',{action:'set_active',employeeId:adminEmployee,isActive,operationKey:randomUUID(),remarks:'Admin activation test'});
@@ -199,6 +281,61 @@ try {
     if(status==='GA_PROCESSING') return item;
     return await recallAction(item.id,'travel_booked','GA');
   };
+  // The linked request is created by the real recall workflow, not inserted as a TRF fixture.
+  const editableRecall = await prepareRecall('PM_APPROVED');
+  const linkedTrfId = editableRecall.linked_trf!.id;
+  // Keep the purpose regression independent of the H-14 submission-date regression (#72).
+  await admin`update public.trfs set late_submission_reason='Integration fixture' where id=${linkedTrfId}`;
+  const linkedBefore = (await admin`select version,purpose_entries from public.trfs where id=${linkedTrfId}`)[0]!;
+  const linkedVersion = Number(linkedBefore.version);
+  const linkedEntries = linkedBefore.purpose_entries as {id:string;travelPurpose:string;startDate:string;endDate:string;purposeRemarks:string}[];
+  const linkedEdit = { updates: {
+    purposeEntries: linkedEntries.map((entry) => ({ ...entry, purposeRemarks: 'GA itinerary note' })),
+    accommodations: [{ hotelName: 'Dummy hotel', checkInDate: recallInput.proposedReturnDate,
+      checkOutDate: recallInput.proposedReturnDate, remarks: 'Integration fixture' }],
+    travelArrangements: [{ travelType: 'TRAVEL_IN', arrangementType: 'BY_SITE_SERVICE', transportation: 'CAR',
+      travelDate: recallInput.proposedReturnDate, fromLocation: 'Camp', toLocation: 'Site', specialArrangement: false }],
+  }, note: 'GA updated linked TRF' };
+  const editLinked = (role: UserRole, version: number, body: unknown) => app.request(`/trfs/${linkedTrfId}/edit-approve`, {
+    method: 'POST', headers: { Origin:origin, 'Content-Type':'application/json', Cookie:cookies.get(role)!, 'If-Match':`"${version}"` },
+    body: JSON.stringify(body),
+  });
+  await check(editLinked('EMPLOYEE', linkedVersion, linkedEdit),403);
+  await check(editLinked('GA', linkedVersion-1, linkedEdit),409);
+  await check(editLinked('GA', linkedVersion, { ...linkedEdit, updates: { ...linkedEdit.updates,
+    purposeEntries: linkedEntries.map((entry) => ({ ...entry, travelPurpose:'TRAINING' })) } }),400);
+  await check(editLinked('GA', linkedVersion, linkedEdit),200);
+  const unlinkedTrfId = randomUUID();
+  await admin`insert into public.trfs(id,trf_number,employee_id,department,travel_purpose,start_date,end_date,purpose_remarks,
+    purpose_entries,late_submission_reason,status) values (${unlinkedTrfId},${'WP4-' + unlinkedTrfId},${owner!.id},'HRMD',
+    'EARLY_RECALL',${addDays(businessDate(),30)},${addDays(businessDate(),30)},'Unlinked fixture',
+    ${JSON.stringify([{ id:'unlinked',travelPurpose:'EARLY_RECALL',startDate:addDays(businessDate(),30),
+      endDate:addDays(businessDate(),30),purposeRemarks:'Unlinked fixture' }])}::jsonb,'Integration fixture','PM_APPROVED')`;
+  const unlinkedVersion = (await admin`select version from public.trfs where id=${unlinkedTrfId}`)[0]!.version;
+  await check(app.request(`/trfs/${unlinkedTrfId}/edit-approve`, { method:'POST', headers: { Origin:origin,
+    'Content-Type':'application/json',Cookie:cookies.get('GA')!, 'If-Match':`"${unlinkedVersion}"` },
+    body:JSON.stringify({ updates:{ purposeRemarks:'No linked recall' },note:'Reject' }) }),400);
+  const [linkedAfter] = await admin`select status,travel_purpose,purpose_entries,accommodations,travel_arrangements,version
+    from public.trfs where id=${linkedTrfId}`;
+  assert.equal(linkedAfter?.status,'PM_APPROVED');
+  assert.equal(linkedAfter?.travel_purpose,'EARLY_RECALL');
+  assert.equal(linkedAfter?.purpose_entries[0].purposeRemarks,'GA itinerary note');
+  assert.equal(linkedAfter?.accommodations[0].hotelName,'Dummy hotel');
+  assert.equal(linkedAfter?.travel_arrangements[0].transportation,'CAR');
+  assert.equal((await admin`select linked_trf_id from public.early_recall_requests where id=${editableRecall.id}`)[0]?.linked_trf_id,linkedTrfId);
+  await check(app.request('/trfs', { method:'POST', headers: { Origin:origin, 'Content-Type':'application/json',
+    Cookie:cookies.get('EMPLOYEE')!, 'If-Match':'"0"' }, body: JSON.stringify({ employeeId:owner!.id,
+    travelPurpose:'EARLY_RECALL', startDate:addDays(businessDate(),30), endDate:addDays(businessDate(),30),
+    purposeRemarks:'Injected purpose', travelArrangements:[] }) }),400);
+  await recallAction(editableRecall.id,'ga_start','GA');
+  await admin`update public.trfs set ga_documents=${JSON.stringify({flightTicket:{name:'ticket.pdf',
+    url:`/api/trf-documents/${linkedTrfId}/flightTicket`,path:`${linkedTrfId}/fixture.pdf`}})}::jsonb where id=${linkedTrfId}`;
+  const [readyToProcess] = await admin`select version from public.trfs where id=${linkedTrfId}`;
+  await check(app.request(`/trfs/${linkedTrfId}/process`, { method:'POST', headers: { Origin:origin,
+    'Content-Type':'application/json', Cookie:cookies.get('GA')!, 'If-Match':`"${readyToProcess!.version}"` },
+    body: JSON.stringify({ remarks:'GA processing done' }) }),200);
+  await recallAction(editableRecall.id,'travel_booked','GA');
+  await recallAction(editableRecall.id,'confirm_return','HR',{actualReturnDate:recallInput.proposedReturnDate});
   // Execute every allowed mutation role on a suitable real workflow fixture.
   const stages: Record<string,string> = { update:'DRAFT',submit:'DRAFT',hr_validate:'PENDING_HR_VALIDATION',return_revision:'PENDING_HR_VALIDATION',
     pm_approve:'PENDING_PM_APPROVAL',ga_start:'PM_APPROVED',travel_booked:'GA_PROCESSING',acknowledge:'PM_APPROVED',

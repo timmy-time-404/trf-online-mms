@@ -225,14 +225,14 @@ const TRFNewPage: React.FC = () => {
       </div>
 
       {/* Action buttons */}
-      <div className="flex items-center justify-end gap-4 pt-6 border-t border-gray-200">
-        <Button variant="outline" onClick={() => { discardSavedForm(); navigate('/trf'); }}>
+      <div className="flex flex-col gap-3 border-t border-gray-200 pt-6 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+        <Button className="w-full sm:w-auto" variant="outline" onClick={() => { discardSavedForm(); navigate('/trf'); }}>
           Cancel
         </Button>
-        <Button variant="outline" disabled={isSubmitting || !employeeId} onClick={()=>void handleSubmit(true)}>
+        <Button className="w-full sm:w-auto" variant="outline" disabled={isSubmitting || !employeeId} onClick={()=>void handleSubmit(true)}>
           Simpan draft
         </Button>
-        <Button onClick={() => setSubmitDialogOpen(true)} disabled={isSubmitting}>
+        <Button className="w-full sm:w-auto" onClick={() => setSubmitDialogOpen(true)} disabled={isSubmitting}>
           <Send className="w-4 h-4 mr-2" />
           Submit TRF
         </Button>

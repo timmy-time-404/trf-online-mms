@@ -23,9 +23,11 @@ export const createTRFService = (db: ReturnType<typeof openDatabase>) => ({
   detail: async (actor: Actor, id: string) => {
     const row = await repo.findRow(db, id);
     if (!row || !canSeeTRF(actor, row)) throw new HTTPException(404, { message: 'TRF tidak ditemukan.' });
+    const detail = { ...repo.trfDTO(row),
+      ...(row.status === 'CANCELLED' ? { cancellation: await repo.findCancellation(db, id) ?? null } : {}) };
     // Same held-TRF hint as the list, so SUPER_ADMIN sees it on the detail endpoint too (#16).
-    if (actor.role !== 'SUPER_ADMIN') return repo.trfDTO(row);
-    return { ...repo.trfDTO(row), blockedBy: missingApprover(row.status, await activeApprovers(db), row.department) ?? null };
+    if (actor.role !== 'SUPER_ADMIN') return detail;
+    return { ...detail, blockedBy: missingApprover(row.status, await activeApprovers(db), row.department) ?? null };
   },
   /**
    * Creates a TRF. With an `Idempotency-Key`, a retried or double-clicked submit returns the
@@ -108,6 +110,6 @@ export const createTRFService = (db: ReturnType<typeof openDatabase>) => ({
     await repo.writeHistory(tx,actor,id,row.status,'CANCELLED',remarks);
     await enqueueNotification(tx,row,actor,'CANCELLED',remarks,false);
     await notifyOwner(tx,row,actor,remarks,`TRF ${row.trf_number} dibatalkan`);
-    return repo.trfDTO((await repo.findRow(tx,id))!);
+    return { ...repo.trfDTO((await repo.findRow(tx,id))!), cancellation: await repo.findCancellation(tx,id) };
   }),
 });

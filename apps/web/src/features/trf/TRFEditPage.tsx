@@ -1,4 +1,5 @@
 import LateSubmissionField from './components/LateSubmissionField';
+import { businessDate } from '@trf/shared';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -57,6 +58,7 @@ const TRFEditPage: React.FC = () => {
   const isGAEditOnly =
     currentUser?.role === 'GA' && trf?.status === 'PM_APPROVED';
   const isEditApproveMode = isHREditApprove || isGAEditOnly;
+  const isSystemRecallEdit = isGAEditOnly && trf?.travelPurpose === 'EARLY_RECALL';
 
   useEffect(() => {
     if (!trf || isLoaded) return;
@@ -184,7 +186,7 @@ const TRFEditPage: React.FC = () => {
   };
 
   const validateForm = (): boolean => {
-    const error = validateTravelPurposeEntries(purposeEntries);
+    const error = validateTravelPurposeEntries(purposeEntries, isSystemRecallEdit);
     if (error) {
       toast.error(error);
       return false;
@@ -297,9 +299,10 @@ const TRFEditPage: React.FC = () => {
                 TRF ini dikembalikan untuk revisi
               </p>
 
-              {trf.adminDeptVerify?.remarks && (
+              {/* Any approver can send a TRF back; the reason comes from that step, not from Admin Dept. */}
+              {trf.revisionNote && (
                 <p className="text-sm text-amber-800 mt-1">
-                  Catatan: "{trf.adminDeptVerify.remarks}"
+                  Alasan revisi: "{trf.revisionNote}"
                 </p>
               )}
             </div>
@@ -326,7 +329,7 @@ const TRFEditPage: React.FC = () => {
       <div className="space-y-6">
         <EmployeeInfoSection selectedEmployeeId={trf.employeeId} disabled />
 
-        <TravelPurposeSection entries={purposeEntries} onChange={setPurposeEntries} />
+        <TravelPurposeSection entries={purposeEntries} onChange={setPurposeEntries} lockedPurpose={isSystemRecallEdit} />
 
         <AccommodationSection
           entries={accommodationEntries}
@@ -419,15 +422,15 @@ const TRFEditPage: React.FC = () => {
         )}
       </div>
 
-      <div className="flex items-center justify-end gap-4 pt-6 border-t border-gray-200">
-        <Button variant="outline" onClick={() => navigate(`/trf/${trf.id}`)}>
+      <div className="flex flex-col gap-3 border-t border-gray-200 pt-6 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+        <Button className="w-full sm:w-auto" variant="outline" onClick={() => navigate(`/trf/${trf.id}`)}>
           Cancel
         </Button>
 
         <Button
           onClick={() => setSubmitDialogOpen(true)}
           disabled={isSubmitting}
-          className={isEditApproveMode ? 'bg-green-600 hover:bg-green-700' : ''}
+          className={`${isEditApproveMode ? 'bg-green-600 hover:bg-green-700' : ''} w-full sm:w-auto`}
         >
           {isHREditApprove ? (
             <>
@@ -448,7 +451,9 @@ const TRFEditPage: React.FC = () => {
         </Button>
       </div>
 
-      <LateSubmissionField start={purposeEntries[0]?.startDate} value={lateSubmissionReason} onChange={setLateSubmissionReason} />
+      <LateSubmissionField start={purposeEntries[0]?.startDate} value={lateSubmissionReason} onChange={setLateSubmissionReason}
+        submissionDate={isEditApproveMode && purposeEntries[0]?.startDate === (trf.purposeEntries?.[0]?.startDate ?? trf.startDate)
+          ? trf.urgencyReferenceDate ?? (trf.submittedAt ? businessDate(new Date(trf.submittedAt)) : undefined) : undefined} />
       {trf.status==='DRAFT' && <Button disabled={isSubmitting} onClick={()=>void handleSubmit(true)}>Kirim</Button>}
       <ConfirmDialog
         open={submitDialogOpen}

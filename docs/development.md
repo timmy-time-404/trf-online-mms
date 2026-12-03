@@ -69,14 +69,14 @@ Detail aturan review ada di `CONTRIBUTING.md`, dan pola kode backend di `docs/ba
 | Kejadian | Yang berjalan |
 |---|---|
 | PR ke `dev` atau `main` | `Checks` (lint, typecheck, tes, build), `Deployment foundation` (migrasi + seluruh tes integrasi di Docker), `PR title` |
-| Push ke `main` | Workflow **Deploy**: `pnpm check`, lalu **menunggu approval** di environment `production`, lalu rilis ke VPS lewat `deploy/release.sh`, lalu health check publik |
+| Push ke `main` | Workflow **Deploy**: `pnpm check`, lalu **menunggu approval** di environment `production`, lalu rilis ke VPS lewat `deploy/release.sh`, lalu readiness database publik |
 | Manual (Actions → Deploy → Run workflow → isi `rollback_to`) | Rollback ke tag rilis sebelumnya |
 
 Setiap rilis otomatis:
 
 1. Membuat backup database (`/opt/trf-dev/backups`, 5 terakhir disimpan).
 2. Mengganti source, build image, migrasi, dan restart.
-3. **Kembali otomatis ke rilis sebelumnya** kalau health check gagal.
+3. **Kembali otomatis ke image sebelumnya** kalau readiness database gagal. Migrasi tidak dibalik.
 
 Migrasi hanya maju. Rollback aman hanya ke rilis yang cocok dengan skema saat ini.
 
@@ -95,3 +95,19 @@ Migrasi hanya maju. Rollback aman hanya ke rilis yang cocok dengan skema saat in
 - **Lokal:** seed dummy (`pnpm db:init`). Boleh dihapus dan dibuat ulang kapan saja.
 - **Produksi:** data nyata masuk lewat aplikasi (onboarding HR, User Management) atau impor terkontrol yang di-review. Seed dummy menolak berjalan di database yang tidak ditandai `development`.
 - Jangan menjalankan SQL manual di produksi. Kalau terpaksa, tulis sebagai migrasi atau skrip yang di-review, dan ambil backup dulu.
+
+## 7. Tes E2E (browser)
+
+`e2e/` berisi tes Playwright yang menjalankan aplikasi lewat browser sungguhan. Tes ini tidak ikut `pnpm check`, karena butuh stack yang sedang berjalan. Ada tiga alur:
+- `trf-flow.spec.ts`: karyawan mengirim TRF, lalu Admin Dept memverifikasi, HOD, HR (dengan lumpsum), dan PM menyetujui, GA mengunggah tiket dan memproses, dan terakhir karyawan melihat status *GA Processed*.
+- `trf-revise.spec.ts`: HOD meminta revisi dengan alasan, karyawan melihat alasan itu di halaman Edit, mengubah TRF, lalu mengirim ulang, dan TRF kembali diverifikasi Admin Dept.
+- `early-recall.spec.ts`: HOD membuat dan mengirim Early Recall, HR memvalidasi, PM menyetujui (TRF Travel-In tertaut dibuat otomatis), GA memproses TRF itu dan menandai tiket dipesan, lalu HR mengonfirmasi kepulangan dan OS 11 hari terbentuk.
+
+Menjalankan secara lokal:
+1. Jalankan API dan web (`pnpm dev`) terhadap database berisi seed dummy, yaitu `.dev/dummy-accounts.json` dari `pnpm db:init`.
+2. Sekali saja: `pnpm --filter @trf/e2e exec playwright install chromium`.
+3. `E2E_ACCOUNTS=.dev/dummy-accounts.json pnpm --filter @trf/e2e e2e`. Default `E2E_BASE_URL` adalah `http://localhost:5173`.
+
+Setiap run membuat TRF baru, dan Early Recall memakai periode cuti acak di masa lalu, jadi tes bisa diulang di database yang sama. Pengecualiannya: kalau sebuah run Early Recall gagal di tengah jalan, recall itu masih aktif dan memblokir run berikutnya, karena satu karyawan hanya boleh punya satu Early Recall aktif. Batalkan recall itu dulu.
+
+Di CI, job `containers` menjalankan tes ini terhadap stack container (`http://localhost:8080`), setelah seed dan sebelum uji reset go-live.

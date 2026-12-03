@@ -1,11 +1,15 @@
 services:
   api:
+    # Base Compose starts before migration; the runtime overlay gates on database readiness.
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/health/ready', {signal: AbortSignal.timeout(3000)}).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
     environment:
       DB_HOST: db
       DB_NAME: trf
       DB_USER: trf_api
       DB_PASSWORD_FILE: /run/secrets/runtime_password
-      APP_ORIGIN: https://${APP_DOMAIN:?Set APP_DOMAIN}
+      # Override only for the CI browser test, which reaches the gateway as http://localhost:8080.
+      APP_ORIGIN: ${APP_ORIGIN:-https://${APP_DOMAIN:?Set APP_DOMAIN}}
       DOCUMENTS_DIR: /data/documents
       DOCUMENT_SIGNING_KEY_FILE: /run/secrets/document_signing_key
       # Empty token file keeps WhatsApp delivery off; the outbox stays pending.
@@ -21,6 +25,10 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+  gateway:
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8080/api/health/ready]
 
 secrets:
   runtime_password:

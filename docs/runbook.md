@@ -23,7 +23,7 @@ Rilis normal: PR ke `dev` → review → PR rilis `dev` → `main` → merge →
 
 ### Saat deploy
 - [ ] Run **Deploy** menjalankan `check` dan `containers` sampai hijau, lalu meminta approval.
-- [ ] Setelah approve, step **Public health check** harus hijau. Catat tag rilis di Step Summary.
+- [ ] Setelah approve, step **Public health check** harus hijau pada `/api/health/ready`. Catat tag rilis di Step Summary.
 
 ### Setelah deploy (15 menit pertama)
 - [ ] `curl -s https://meong-mms.org/api/health/ready` menjawab `{"status":"ok"}`.
@@ -44,7 +44,7 @@ Caranya: Actions → **Deploy** → Run workflow → `rollback_to` diisi tag ril
 | Gejala | Langkah |
 |---|---|
 | UptimeRobot merah, situs tidak bisa dibuka | 1) Cek status Cloudflare (error 52x berarti masalahnya di origin). 2) `$FULL ps` untuk melihat container yang tidak `healthy`. 3) `$LOGS --since "30 min ago" \| tail -50`. 4) `df -h` dan `free -m`. 5) `$FULL up -d --wait` |
-| `/health` ok tapi `/health/ready` 503 | API hidup tetapi tidak bisa query database. Cek `$FULL ps db` dan log container `trf-dev-db-1`. Biasanya disk penuh atau memori habis |
+| `/health` ok tapi `/health/ready` 503 | API hidup tetapi koneksi role runtime, grant SELECT, atau kolom inti database gagal. Cek `$FULL ps db` dan log API/database; periksa disk, memori, migrasi, serta grant. |
 | Pengguna melaporkan error | Minta **Request ID** (header `X-Request-Id`, terlihat di DevTools → Network), lalu jalankan `$LOGS --since today \| grep <requestId>`. Baris itu memuat route, status, dan kode error |
 | Halaman blank atau "Halaman ini gagal dimuat" | `$LOGS --since today \| grep '"source":"client"'` menampilkan pesan dan stack dari browser |
 | Rilis baru rusak | Rollback (lihat di atas). Aman selama migrasi rilis itu additive |

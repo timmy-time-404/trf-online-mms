@@ -17,7 +17,7 @@ BEGIN
     'Unexpected index count';
   ASSERT (SELECT count(*) FROM pg_constraint WHERE connamespace = 'public'::regnamespace) = 177, -- +3 in 0006/0007, +6 in 0011, +2 in 0014, -1 users_email_key in 0015
     'Unexpected constraint count';
-  ASSERT (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace) = 51, -- +3 in 0006, +1 in 0011, +1 in 0013
+  ASSERT (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace) = 52, -- +3 in 0006, +1 in 0011, +1 in 0013, +1 in 0017
     'Unexpected routine count';
   ASSERT (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
     WHERE c.relnamespace = 'public'::regnamespace AND NOT t.tgisinternal) = 15, -- +1 in 0006, +1 in 0011, +1 in 0013
