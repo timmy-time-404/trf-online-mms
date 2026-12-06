@@ -1,6 +1,8 @@
 #!/bin/sh
 # Exercise release failures with real disposable archives and stubbed external services.
 set -eu
+# CI exports its own build tag; it must not override the release script's persisted tag.
+RELEASE_TAG=stale-parent-tag; export RELEASE_TAG
 repo=$(pwd -P)
 test -f "$repo/deploy/release.sh" || { echo 'Run from the repository root.' >&2; exit 2; }
 mkdir -p "$repo/.dev"

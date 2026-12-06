@@ -18,6 +18,8 @@ Rilis normal: PR ke `dev` → review → PR rilis `dev` → `main` → merge →
 
 `release.sh` menyimpan dump database dan arsip source lama di direktori backup **di luar root source**, lalu mengekstrak kandidat ke staging sebelum mengganti source. Tag baru hanya ditulis setelah build, migrasi dan provisioning berhasil. Gunakan tag baru untuk setiap rilis agar image rollback tidak tertimpa.
 
+Tag tersimpan di `deploy/.env` dan argumen CLI menjadi acuan; `RELEASE_TAG` dari shell pemanggil diabaikan agar tidak menimpa keputusan rilis/pemulihan.
+
 Jika ekstraksi, penggantian source, build, migrasi, provisioning, startup, readiness atau restart gateway gagal, skrip keluar nonzero dan mencoba memulihkan source/tag lama. Jika aktivasi sudah dicoba, container lama dijalankan kembali dengan image yang tersedia, tanpa rebuild/pull, dan gateway direstart. `.env`, `deploy/.env`, `deploy/secrets`, `.git`, `.dev` dan `node_modules` dipertahankan; jangan menyimpan data bisnis lain di root source. Data bisnis harus berada di volume yang dikonfigurasi.
 
 Jika log menyebut migrasi/provisioning mungkin mengubah database:

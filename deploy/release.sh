@@ -18,6 +18,8 @@ tag=${2:-}
 case "$tag" in
   ''|*[!A-Za-z0-9._-]*) echo "Invalid release tag." >&2; exit 2 ;;
 esac
+# Persisted host state and the CLI tag are authoritative, not a caller's stale Compose override.
+unset RELEASE_TAG
 
 BASE="docker compose --env-file deploy/.env -f deploy/compose.yaml"
 FULL="$BASE -f deploy/compose.auth.yaml -f deploy/compose.domain.yaml"
