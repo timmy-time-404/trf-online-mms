@@ -4,6 +4,13 @@ import type { userInput } from './service.ts';
 
 // Explicit projection shared by every user-management response; never SELECT *.
 export const publicColumns = ['id', 'username', 'email', 'role', 'department', 'employee_id', 'is_active', 'must_change_password', 'created_at'];
+const employeeMatch = (sql: Connection) => sql`(e.id=u.employee_id or e.user_id=u.id
+  or (u.role='EMPLOYEE' and e.employee_code=u.username))`;
+// Authentication queries use the user alias u; explicit and legacy mappings share this rule.
+export const employeeAccountActive = (sql: Connection) => sql`not exists
+  (select 1 from public.employees e where ${employeeMatch(sql)} and e.is_active=false)`;
+export const lockLinkedEmployees = (sql: Connection, id: string) => sql`select e.id,e.is_active
+  from public.employees e join public.users u on u.id=${id} where ${employeeMatch(sql)} order by e.id for update of e`;
 export const list = (sql: Connection) => sql`select ${sql(publicColumns)} from public.users order by created_at desc,id`;
 export const find = async (sql: Connection, id: string, lock = false) => {
   const [row] = await sql`select ${sql(publicColumns)} from public.users where id=${id} ${lock ? sql`for update` : sql``}`;
