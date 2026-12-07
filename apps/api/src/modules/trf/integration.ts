@@ -115,8 +115,10 @@ try {
   await admin`insert into public.trfs(employee_id,department,travel_purpose,purpose_remarks,start_date,end_date,status)
     select e.id,e.department,'TRAINING','Capacity fixture','2027-01-01','2027-01-02','GA_PROCESSED'
     from public.employees e cross join generate_series(1,30) g where e.id in ${admin(bulkIds)}`;
+  const pageStarted = Date.now();
   const pageResponse = await expectStatus(request('HR', '?page=1'), 200);
   const pageText = await pageResponse.clone().text();
+  console.log(`TRF capacity fixture: 6000 rows, first page ${Buffer.byteLength(pageText)} bytes, ${Date.now()-pageStarted} ms (disposable CI database)`);
   const firstPage = await pageResponse.json() as { items: { id: string; createdAt: string }[]; total: number; pageSize: number };
   assert.equal(firstPage.items.length,50); assert.equal(firstPage.pageSize,50);
   assert.ok(firstPage.total >= 6000 && pageText.length < 250_000, '6000 rows still return one bounded page');
