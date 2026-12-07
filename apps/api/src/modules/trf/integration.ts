@@ -112,8 +112,8 @@ try {
     select 'WP1-BULK-' || g,'Bulk Employee ' || g,case when g%2=0 then 'HRMD' else 'Survey' end
     from generate_series(1,200) g returning id`;
   const bulkIds = bulkEmployees.map((row) => row.id);
-  await admin`insert into public.trfs(employee_id,department,travel_purpose,start_date,end_date,status)
-    select e.id,e.department,'TRAINING','2027-01-01','2027-01-02','GA_PROCESSED'
+  await admin`insert into public.trfs(employee_id,department,travel_purpose,purpose_remarks,start_date,end_date,status)
+    select e.id,e.department,'TRAINING','Capacity fixture','2027-01-01','2027-01-02','GA_PROCESSED'
     from public.employees e cross join generate_series(1,30) g where e.id in ${admin(bulkIds)}`;
   const pageResponse = await expectStatus(request('HR', '?page=1'), 200);
   const pageText = await pageResponse.clone().text();
