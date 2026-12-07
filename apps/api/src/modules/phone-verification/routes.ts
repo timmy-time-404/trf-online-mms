@@ -18,24 +18,31 @@ const MAX_PER_HOUR = 5;
 const mask = (phone: string) => `${phone.slice(0, 4)}****${phone.slice(-3)}`;
 const codeHash = (userId: string, code: string) => createHash('sha256').update(`${userId}:${code}`).digest();
 
-/**
- * The number to verify, or null when nothing is needed: verification off, no linked
- * employee, no valid number to send to, or this exact number was already confirmed.
- */
-export async function pendingPhone(db: Connection, userId: string) {
-  const [row] = await db<{ phone: string | null; phone_verified: string | null }[]>`
-    select e.phone,e.phone_verified from public.users u
+/** The WhatsApp number of the employee behind this login (D20: `<id>.<role>` belongs to employee `<id>`). */
+async function phoneOnFile(db: Connection, userId: string) {
+  const [row] = await db<{ phone: string | null; phone_verified: string | null; must_change_password: boolean }[]>`
+    select e.phone,e.phone_verified,u.must_change_password from public.users u
     join public.employees e on e.id=coalesce(u.employee_id,(select id from public.employees where user_id=u.id limit 1),
       (select id from public.employees where u.username like employee_code || '.%' limit 1))
     where u.id=${userId}`;
-  const phone = normalizeIndonesianPhone(row?.phone);
-  return phone && row?.phone_verified !== phone ? phone : null;
+  return row && { phone: normalizeIndonesianPhone(row.phone), verified: row.phone_verified, mustChange: row.must_change_password };
+}
+/**
+ * The number to verify, or null when nothing is needed: no linked employee, no valid
+ * number to send to, or this exact number was already confirmed.
+ */
+export async function pendingPhone(db: Connection, userId: string) {
+  const found = await phoneOnFile(db, userId);
+  return found?.phone && found.verified !== found.phone ? found.phone : null;
 }
 /** Extra fields for the session user, so the UI can route to the verification page. */
 export async function phoneStatus(db: Connection, userId: string) {
   if (!phoneVerificationEnforced()) return { phoneVerificationRequired: false };
-  const phone = await pendingPhone(db, userId);
-  return phone ? { phoneVerificationRequired: true, phoneToVerify: mask(phone) } : { phoneVerificationRequired: false };
+  const found = await phoneOnFile(db, userId);
+  if (found?.phone && found.verified !== found.phone) return { phoneVerificationRequired: true, phoneToVerify: mask(found.phone) };
+  // The first password is the employee ID (D17): without a number to confirm it with, only HR can unlock the login.
+  if (found && !found.phone && found.mustChange) return { phoneVerificationRequired: true, phoneMissing: true };
+  return { phoneVerificationRequired: false };
 }
 
 export function createPhoneVerificationRoutes(db: Database, origin: string) {

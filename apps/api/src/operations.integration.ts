@@ -353,6 +353,21 @@ try {
     headers:{ Origin:origin,'Content-Type':'application/json',Cookie:cookie }, body: body === undefined ? undefined : JSON.stringify(body) });
   process.env.PHONE_VERIFICATION = 'required';
   try {
+    // A blank or invalid number, also when set through the older employee endpoint, cannot skip the OTP.
+    const setPhone = (phone: string) => check(app.request('/employees/'+approver.employee.id,{method:'PUT',
+      headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookies.get('HR')!},body:JSON.stringify({phone})}),200);
+    for (const phone of ['','12']) {
+      await setPhone(phone);
+      for (const username of ['9090909','9090909.hod']) {
+        const missing = await check(login(username,'9090909'),200);
+        const user = (await missing.json() as { user: { phoneVerificationRequired: boolean; phoneMissing?: boolean } }).user;
+        assert.deepEqual([user.phoneVerificationRequired,user.phoneMissing],[true,true],`${username} with phone "${phone}"`);
+        const blocked = await check(send(missing.headers.get('Set-Cookie')!.split(';')[0]!,'/auth/change-password',
+          {currentPassword:'9090909',newPassword:'Takeover123'}),403);
+        assert.equal(((await blocked.json()) as { code?: string }).code,'PHONE_MISSING');
+      }
+    }
+    await setPhone('081234500077');
     const approverLogin = await check(login('9090909.hod','9090909'),200);
     const approverSession = (await approverLogin.json() as { user: { phoneVerificationRequired: boolean; phoneToVerify?: string } }).user;
     assert.equal(approverSession.phoneVerificationRequired,true,'approver logins need the OTP too');

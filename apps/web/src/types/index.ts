@@ -50,6 +50,8 @@ export interface User {
   phoneVerificationRequired?: boolean;
   /** Masked number the code goes to, e.g. 6282****988. */
   phoneToVerify?: string;
+  /** No valid number on file to confirm the first password with; HR has to fix it. */
+  phoneMissing?: boolean;
 }
 
 export interface Employee {

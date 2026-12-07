@@ -30,7 +30,8 @@ export const requireSession = (db: ReturnType<typeof openDatabase>, { allowTempo
     returning u.id,u.role,u.department,coalesce(u.employee_id,linked.id) as employee_id,
       u.username,coalesce(e.employee_name,linked.employee_name,owner.employee_name,u.username) as display_name,s.expires_at,
       u.must_change_password,coalesce(e.phone,linked.phone,owner.phone) as phone,
-      coalesce(e.phone_verified,linked.phone_verified,owner.phone_verified) as phone_verified`;
+      coalesce(e.phone_verified,linked.phone_verified,owner.phone_verified) as phone_verified,
+      coalesce(e.id,linked.id,owner.id) is not null as has_employee`;
   const role = userRoleSchema.safeParse(row?.role);
   if (!row || !role.success) {
     deleteCookie(c, '__Host-trf-session', { path: '/', secure: true, httpOnly: true, sameSite: 'Lax' });
@@ -43,6 +44,10 @@ export const requireSession = (db: ReturnType<typeof openDatabase>, { allowTempo
     const phone = normalizeIndonesianPhone(row.phone);
     if (phone && row.phone_verified !== phone)
       return c.json({ message: 'Verifikasi nomor WhatsApp sebelum melanjutkan.', code: 'PHONE_UNVERIFIED' }, 403);
+    // Without a valid number there is nothing to confirm, so the guessable first password stays locked.
+    if (!phone && row.must_change_password && row.has_employee)
+      return c.json({ message: 'Nomor WhatsApp Anda belum tercatat atau tidak valid. Hubungi HR untuk memperbaikinya.',
+        code: 'PHONE_MISSING' }, 403);
   }
   if (row.must_change_password && !allowTemporaryPassword) {
     return c.json({ message: 'Ubah temporary password sebelum melanjutkan.' }, 403);
