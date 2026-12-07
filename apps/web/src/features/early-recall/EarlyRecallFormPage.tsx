@@ -111,6 +111,7 @@ const calculateLeaveUsed = (
 const EarlyRecallFormPage: React.FC =
   () => {
     const navigate = useNavigate();
+    const dateFieldsId = React.useId();
 
     const {
       id: earlyRecallId,
@@ -743,16 +744,18 @@ const EarlyRecallFormPage: React.FC =
 
           <div className="grid gap-4 md:grid-cols-3">
             <div className="space-y-2">
-              <label className="text-sm font-medium text-gray-700">
+              <label htmlFor={`${dateFieldsId}-leave-start`} className="text-sm font-medium text-gray-700">
                 Approved Leave Start
-                <span className="text-red-500">
+                <span aria-hidden="true" className="text-red-500">
                   {' '}
                   *
                 </span>
               </label>
 
               <Input
+                id={`${dateFieldsId}-leave-start`}
                 type="date"
+                required
                 value={
                   approvedLeaveStart
                 }
@@ -766,16 +769,18 @@ const EarlyRecallFormPage: React.FC =
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-medium text-gray-700">
+              <label htmlFor={`${dateFieldsId}-leave-end`} className="text-sm font-medium text-gray-700">
                 Approved Leave End
-                <span className="text-red-500">
+                <span aria-hidden="true" className="text-red-500">
                   {' '}
                   *
                 </span>
               </label>
 
               <Input
+                id={`${dateFieldsId}-leave-end`}
                 type="date"
+                required
                 value={
                   approvedLeaveEnd
                 }
@@ -793,16 +798,18 @@ const EarlyRecallFormPage: React.FC =
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-medium text-gray-700">
+              <label htmlFor={`${dateFieldsId}-return-date`} className="text-sm font-medium text-gray-700">
                 Proposed Return Date
-                <span className="text-red-500">
+                <span aria-hidden="true" className="text-red-500">
                   {' '}
                   *
                 </span>
               </label>
 
               <Input
+                id={`${dateFieldsId}-return-date`}
                 type="date"
+                required
                 value={
                   proposedReturnDate
                 }
