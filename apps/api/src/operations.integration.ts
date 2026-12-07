@@ -377,6 +377,23 @@ try {
   // The linked request is created by the real recall workflow, not inserted as a TRF fixture.
   const editableRecall = await prepareRecall('PM_APPROVED');
   const linkedTrfId = editableRecall.linked_trf!.id;
+  const linkedVersionBefore = (await admin`select version from public.trfs where id=${linkedTrfId}`)[0]!.version;
+  const linkedRequest = (role: UserRole, action: string, version: number, body: unknown) => app.request(`/trfs/${linkedTrfId}/${action}`, {
+    method:'POST', headers:{ Origin:origin,'Content-Type':'application/json',Cookie:cookies.get(role)!,'If-Match':`"${version}"` },
+    body:JSON.stringify(body),
+  });
+  const [linkedCountsBefore] = await admin`select
+    (select count(*)::int from public.status_history where trf_id=${linkedTrfId}) as history,
+    (select count(*)::int from public.notification_outbox where trf_id=${linkedTrfId}) as outbox`;
+  await check(linkedRequest('GA','revise',linkedVersionBefore,{remarks:'Change linked trip'}),409);
+  await check(linkedRequest('GA','reject',linkedVersionBefore,{remarks:'Reject linked trip'}),409);
+  await check(linkedRequest('EMPLOYEE','cancel',linkedVersionBefore,{remarks:'Cancel linked trip'}),409);
+  assert.equal((await admin`select status from public.early_recall_requests where id=${editableRecall.id}`)[0]?.status,'PM_APPROVED');
+  assert.equal((await admin`select status from public.trfs where id=${linkedTrfId}`)[0]?.status,'PM_APPROVED');
+  const [linkedCountsAfter] = await admin`select
+    (select count(*)::int from public.status_history where trf_id=${linkedTrfId}) as history,
+    (select count(*)::int from public.notification_outbox where trf_id=${linkedTrfId}) as outbox`;
+  assert.deepEqual({ ...linkedCountsAfter }, { ...linkedCountsBefore });
   // Keep the purpose regression independent of the H-14 submission-date regression (#72).
   await admin`update public.trfs set late_submission_reason='Integration fixture' where id=${linkedTrfId}`;
   const linkedBefore = (await admin`select version,purpose_entries from public.trfs where id=${linkedTrfId}`)[0]!;
@@ -429,6 +446,16 @@ try {
     body: JSON.stringify({ remarks:'GA processing done' }) }),200);
   await recallAction(editableRecall.id,'travel_booked','GA');
   await recallAction(editableRecall.id,'confirm_return','HR',{actualReturnDate:recallInput.proposedReturnDate});
+  // Existing broken linked revisions have a supported recovery path through PM cancellation.
+  const legacyRevision = await prepareRecall('PM_APPROVED');
+  await admin`update public.trfs set status='NEEDS_REVISION' where id=${legacyRevision.linked_trf!.id}`;
+  const legacyVersion = (await admin`select version from public.trfs where id=${legacyRevision.linked_trf!.id}`)[0]!.version;
+  await check(app.request(`/trfs/${legacyRevision.linked_trf!.id}/resubmit`, { method:'POST', headers:{
+    Origin:origin,'Content-Type':'application/json',Cookie:cookies.get('EMPLOYEE')!,'If-Match':`"${legacyVersion}"` },
+    body:JSON.stringify({}) }),409);
+  await recallAction(legacyRevision.id,'cancel','PM',{cancellationReason:'Restart linked travel'});
+  assert.equal((await admin`select status from public.early_recall_requests where id=${legacyRevision.id}`)[0]?.status,'CANCELLED');
+  assert.equal((await admin`select status from public.trfs where id=${legacyRevision.linked_trf!.id}`)[0]?.status,'REJECTED');
   // Execute every allowed mutation role on a suitable real workflow fixture.
   const stages: Record<string,string> = { update:'DRAFT',submit:'DRAFT',hr_validate:'PENDING_HR_VALIDATION',return_revision:'PENDING_HR_VALIDATION',
     pm_approve:'PENDING_PM_APPROVAL',ga_start:'PM_APPROVED',travel_booked:'GA_PROCESSING',acknowledge:'PM_APPROVED',
