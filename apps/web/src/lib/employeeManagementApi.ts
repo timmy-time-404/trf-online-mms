@@ -121,8 +121,8 @@ export interface EmployeeManagementProfileInput {
   section?: string;
   jobTitle: string;
   joinDate: string;
-  /** Q3b: the first password is this date as DDMMYYYY. */
-  birthDate: string;
+  /** Optional, kept on record only. The first password is the employee ID. */
+  birthDate?: string;
   pointOfHire?: string;
 
   rosterCode: string;
