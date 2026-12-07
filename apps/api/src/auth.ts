@@ -6,6 +6,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import type { openDatabase } from './db/connection.ts';
+import { employeeAccountActive, lockLinkedEmployees } from './modules/users/repository.ts';
 
 type Database = ReturnType<typeof openDatabase>;
 const COOKIE = '__Host-trf-session';
@@ -69,10 +70,12 @@ export const createAuthRoutes = (db: Database, origin: string) => {
       const result = !reserved ? { limited: true } as const
         : !(valid && user?.is_active === true) || !user ? { denied: true } as const
         : await db.begin(async (tx) => {
+          const employees = await lockLinkedEmployees(tx,user.id);
           // Re-check under a row lock: deactivation or a password change that happened during the
           // password check must win, or the new session would survive the session revocation.
           const [current] = await tx<Account[]>`select * from public.users where id=${user.id} for update`;
-          if (current?.is_active !== true || current.password_hash !== user.password_hash) return { denied: true } as const;
+          if (current?.is_active !== true || current.password_hash !== user.password_hash
+            || employees.some(employee => !employee.is_active)) return { denied: true } as const;
           // Q3b: a temporary password (birth date) unused for 7 days no longer works; HR resets it.
           const issued = current.temporary_password_set_at;
           if (current.must_change_password && issued && Date.now() - new Date(issued).getTime() > TEMPORARY_PASSWORD_DAYS * 86_400_000) {
@@ -108,7 +111,7 @@ export const createAuthRoutes = (db: Database, origin: string) => {
     if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return c.json({ message: 'Sesi tidak tersedia.' }, 401);
     const [user] = await db<Account[]>`select u.* from public.app_sessions s join public.users u on u.id=s.user_id
       where s.token_hash=${digest(token)} and s.revoked_at is null and s.expires_at > now()
-      and s.created_at > now() - interval '12 hours' and u.is_active=true`;
+      and s.created_at > now() - interval '12 hours' and u.is_active=true and ${employeeAccountActive(db)}`;
     if (!user) {
       deleteCookie(c, COOKIE, cookieOptions);
       return c.json({ message: 'Sesi berakhir.' }, 401);

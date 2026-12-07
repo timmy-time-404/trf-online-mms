@@ -5,7 +5,7 @@ import { hash, verify } from '@node-rs/argon2';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
-import { USER_ROLES, addDays, businessDate, type UserRole } from '@trf/shared';
+import { USER_ROLES, TRF_STATUSES, addDays, businessDate, type UserRole } from '@trf/shared';
 import { openDatabase } from './db/connection.ts';
 import { seedDevelopmentFeatures } from './db/seed-features.ts';
 import { createApp } from './app.ts';
@@ -14,6 +14,7 @@ import { RECALL_ACTION_ROLES } from './modules/early-recall-workflow/routes.ts';
 import { EMPLOYEE_ACTION_ROLES } from './modules/employee-management/routes.ts';
 
 const admin = openDatabase();
+const observer = openDatabase();
 let runtime: ReturnType<typeof postgres> | undefined;
 let fixtureDatabase = false, checks = 0, context = '';
 const origin = 'https://meong-mms.org';
@@ -102,6 +103,97 @@ try {
   const withoutBirthDate: Partial<typeof profile> = { ...profile }; delete withoutBirthDate.birthDate;
   await invoke('HR','/employee-management',{action:'create',...withoutBirthDate,email:'no-birth@example.invalid',employeeCode:'1111111',operationKey:randomUUID()},400);
   const result = onboard.result as { employee: { id: string }; user: { id: string }; site_cycle: { id: string } };
+  // #98: Users cannot bypass employee deactivation; canonical reactivation is required.
+  const disabled = (await invoke('HR','/employee-management',{action:'create',...profile,
+    employeeCode:'8888888',operationKey:randomUUID()})).result as typeof result;
+  const disabledLogin = () => app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},
+    body:JSON.stringify({username:'8888888',password:'17081995'})});
+  const secondaryId='00000000-0000-4000-8000-000000000098';
+  await admin`insert into public.users(id,username,email,role,employee_id,password_hash,is_active,must_change_password)
+    select ${secondaryId},'legacy-secondary','secondary@example.invalid','EMPLOYEE',employee_id,password_hash,true,false
+    from public.users where id=${disabled.user.id}`;
+  const disabledCookie = (await check(disabledLogin(),200)).headers.get('Set-Cookie')!.split(';')[0]!;
+  await invoke('HR','/employee-management',{action:'set_active',employeeId:disabled.employee.id,isActive:false,
+    operationKey:randomUUID(),remarks:'Integrity regression'});
+  const enableDisabled = () => app.request('/users/'+disabled.user.id+'/enable',{method:'POST',headers:{Origin:origin,Cookie:cookies.get('SUPER_ADMIN')!}});
+  await check(enableDisabled(),409);
+  assert.equal((await admin`select is_active from public.users where id=${disabled.user.id}`)[0]?.is_active,false);
+  await check(disabledLogin(),401);
+  await check(app.request('/auth/me',{headers:{Cookie:disabledCookie}}),401);
+  // An inconsistent legacy account cannot authenticate or use a still-unrevoked session either.
+  await admin`update public.users set is_active=true where id=${disabled.user.id}`;
+  await admin`update public.app_sessions set revoked_at=null,revoke_reason=null where user_id=${disabled.user.id}`;
+  await check(disabledLogin(),401);
+  await check(app.request('/auth/me',{headers:{Cookie:disabledCookie}}),401);
+  await check(app.request('/notifications',{headers:{Cookie:disabledCookie}}),401);
+  await admin`update public.users set is_active=false where id=${disabled.user.id}`;
+  await invoke('HR','/employee-management',{action:'set_active',employeeId:disabled.employee.id,isActive:true,
+    operationKey:randomUUID(),remarks:'Canonical reactivation'});
+  await check(disabledLogin(),200);
+  assert.equal((await admin`select is_active from public.users where id=${secondaryId}`)[0]?.is_active,false,
+    'Canonical reactivation enables the explicit primary account, not a secondary account with a smaller UUID');
+  // #99: unlinked employees obey the same active-TRF blocker and atomic audit as onboarded employees.
+  const unlinkedEmployee = async () => (await (await check(app.request('/employees',{method:'POST',
+    headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookies.get('HR')!},body:JSON.stringify({
+      employee_code:randomUUID(),employee_name:'Unlinked integrity fixture',department:'HRMD',section:'-',job_title:'-',phone:''})}),201)).json() as {id:string}).id;
+  const submitFor = async (employeeId:string,draft=false) => app.request('/trfs',{method:'POST',
+    headers:{Origin:origin,'Content-Type':'application/json','If-Match':'"0"',Cookie:cookies.get('SUPER_ADMIN')!},
+    body:JSON.stringify({employeeId,draft,travelPurpose:'TRAINING',purposeRemarks:'Integrity regression',travelArrangements:[],
+      startDate:addDays(businessDate(),30),endDate:addDays(businessDate(),31)})});
+  const unlinked = await unlinkedEmployee();
+  const activeTrf = await (await check(submitFor(unlinked),201)).json() as {id:string};
+  const deleteUnlinked = async (id:string,role:UserRole='HR') => app.request('/employees/'+id,{method:'DELETE',
+    headers:{Origin:origin,Cookie:cookies.get(role)!}});
+  const terminal = ['GA_PROCESSED','REJECTED','CANCELLED'];
+  for (const status of TRF_STATUSES.filter(status=>!terminal.includes(status))) {
+    await admin`update public.trfs set status=${status} where id=${activeTrf.id}`;
+    for (const role of ['HR','SUPER_ADMIN'] as const) await check(deleteUnlinked(unlinked,role),409);
+    assert.equal((await admin`select is_active from public.employees where id=${unlinked}`)[0]?.is_active,true);
+    assert.equal((await admin`select count(*)::int as n from public.employee_management_audit where employee_id=${unlinked} and action='SET_ACTIVE'`)[0]?.n,0);
+  }
+  for (const status of terminal) {
+    const id = await unlinkedEmployee();
+    const trf = await (await check(submitFor(id),201)).json() as {id:string};
+    await admin`update public.trfs set status=${status} where id=${trf.id}`;
+    await check(deleteUnlinked(id),200);
+    assert.equal((await admin`select is_active from public.employees where id=${id}`)[0]?.is_active,false);
+    assert.equal((await admin`select count(*)::int as n from public.employee_management_audit where employee_id=${id} and action='SET_ACTIVE'`)[0]?.n,1);
+    // #100: historical TRFs remain readable, but neither new submissions nor drafts are allowed.
+    await check(app.request('/trfs/'+trf.id,{headers:{Cookie:cookies.get('SUPER_ADMIN')!}}),200);
+    for (const draft of [false,true]) await check(submitFor(id,draft),400);
+  }
+  const waitForBlockedRequests = async (count:number) => {
+    for (let attempt=0;attempt<250;attempt++) {
+      const [waiting] = await observer`select count(*)::int as n from pg_stat_activity
+        where datname=current_database() and usename='trf_wp4_test_runtime' and wait_event_type='Lock'`;
+      if (Number(waiting?.n)>=count) return;
+      await new Promise(resolve=>setTimeout(resolve,20));
+    }
+    assert.fail('Expected API requests to wait on the controlled database locks');
+  };
+  // Deactivation wins: a create already waiting for the employee row must see the committed inactive state.
+  const deactivatedFirst = await unlinkedEmployee();
+  let pendingCreate:Promise<Response> | undefined;
+  await admin.begin(async tx=>{
+    await tx`update public.employees set is_active=false where id=${deactivatedFirst}`;
+    pendingCreate=submitFor(deactivatedFirst);
+    await waitForBlockedRequests(1);
+  });
+  await check(pendingCreate!,400);
+  assert.equal((await admin`select count(*)::int as n from public.trfs where employee_id=${deactivatedFirst}`)[0]?.n,0);
+  // Creation wins: pause its history insert after it locks the employee, then queue deactivation.
+  const createdFirst = await unlinkedEmployee();
+  let pendingDelete:Promise<Response> | undefined;
+  await admin.begin(async tx=>{
+    await tx`lock table public.status_history in access exclusive mode`;
+    pendingCreate=submitFor(createdFirst);
+    await waitForBlockedRequests(1);
+    pendingDelete=deleteUnlinked(createdFirst);
+    await waitForBlockedRequests(2);
+  });
+  await check(pendingCreate!,201);
+  await check(pendingDelete!,409);
+  assert.equal((await admin`select is_active from public.employees where id=${createdFirst}`)[0]?.is_active,true);
   assert.equal((await admin`select birth_date::text as d from public.employees where id=${result.employee.id}`)[0]?.d,'1995-08-17');
   const [account] = await admin`select password_hash,must_change_password from public.users where id=${result.user.id}`;
   assert.ok(account?.must_change_password); assert.ok(account?.password_hash.startsWith('$argon2id$'));
@@ -535,5 +627,5 @@ try {
     // This database was checked empty before creating any fixtures; no user dataset is removed.
     await admin`truncate public.trfs,public.users,public.employees,public.reference_master,public.locations,public.roster_patterns cascade`;
   }
-  await runtime?.end(); await admin.end();
+  await runtime?.end(); await observer.end(); await admin.end();
 }

@@ -49,6 +49,7 @@ export const createTRFService = (db: ReturnType<typeof openDatabase>) => ({
       return await db.begin(async (tx) => {
         const employee = await repo.findEmployee(tx, input.employeeId);
         if (!employee) throw new HTTPException(400, { message: 'Karyawan tidak ditemukan.' });
+        if (!employee.is_active) throw new HTTPException(400, { message: 'Employee nonaktif tidak dapat membuat TRF baru.' });
         const row = await repo.insertRow(tx, input, employee.department,!!draft, idempotencyKey);
         await repo.writeHistory(tx, actor, row.id, null, row.status, draft ? 'Draft created' : 'TRF created and submitted');
         const created = (await repo.findRow(tx, row.id))!;
