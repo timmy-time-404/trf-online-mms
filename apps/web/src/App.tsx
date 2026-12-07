@@ -224,6 +224,12 @@ const App: React.FC = () => {
     (state) => state.isLoading,
   );
 
+  // The API refuses data to an account that must change its password or confirm its phone first,
+  // so loading then only produces a failure toast. Load once the account is cleared.
+  const accountPending = useAuthStore(
+    (state) => !!state.currentUser?.mustChangePassword || !!state.currentUser?.phoneVerificationRequired,
+  );
+
   const loadUserFromSession =
     useAuthStore(
       (state) =>
@@ -274,7 +280,8 @@ const App: React.FC = () => {
   useEffect(() => {
     if (
       !isAuthenticated ||
-      isLoading
+      isLoading ||
+      accountPending
     ) {
       return;
     }
@@ -294,6 +301,7 @@ const App: React.FC = () => {
   }, [
     isAuthenticated,
     isLoading,
+    accountPending,
     fetchReferenceMaster,
     fetchEmployees,
     fetchTRFs,

@@ -98,10 +98,14 @@ Migrasi hanya maju. Rollback aman hanya ke rilis yang cocok dengan skema saat in
 
 ## 7. Tes E2E (browser)
 
-`e2e/` berisi tes Playwright yang menjalankan aplikasi lewat browser sungguhan. Tes ini tidak ikut `pnpm check`, karena butuh stack yang sedang berjalan. Ada tiga alur:
+`e2e/` berisi tes Playwright yang menjalankan aplikasi lewat browser sungguhan. Tes ini tidak ikut `pnpm check`, karena butuh stack yang sedang berjalan. Isinya:
 - `trf-flow.spec.ts`: karyawan mengirim TRF, lalu Admin Dept memverifikasi, HOD, HR (dengan lumpsum), dan PM menyetujui, GA mengunggah tiket dan memproses, dan terakhir karyawan melihat status *GA Processed*.
 - `trf-revise.spec.ts`: HOD meminta revisi dengan alasan, karyawan melihat alasan itu di halaman Edit, mengubah TRF, lalu mengirim ulang, dan TRF kembali diverifikasi Admin Dept.
 - `early-recall.spec.ts`: HOD membuat dan mengirim Early Recall, HR memvalidasi, PM menyetujui (TRF Travel-In tertaut dibuat otomatis), GA memproses TRF itu dan menandai tiket dipesan, lalu HR mengonfirmasi kepulangan dan OS 11 hari terbentuk.
+- `pages.spec.ts`: untuk tiap peran, setiap halaman statis terbuka tanpa error JavaScript atau server, dan halaman di luar haknya mengarah ke `/`. Ini hanya membuktikan halaman terbuka, bukan semua tombolnya.
+- `admin.spec.ts`: GA menambah, mengubah, dan menghapus hotel; SUPER_ADMIN membuat akun, user mengganti password sementara saat login pertama tanpa toast error, lalu akun dinonaktifkan dan diaktifkan kembali.
+- `reports-and-drafts.spec.ts`: HR mengekspor laporan lead time; karyawan menyimpan draft kosong lalu menghapusnya.
+- Tes lain (`trf-export`, `trf-cancellation`, `mobile-navigation`, `trf-form-*`, `reports-stale-filter`, `users-role-prerequisites`) masing-masing menjaga perbaikan dari audit Desember 2026.
 
 Menjalankan secara lokal:
 1. Jalankan API dan web (`pnpm dev`) terhadap database berisi seed dummy, yaitu `.dev/dummy-accounts.json` dari `pnpm db:init`.
