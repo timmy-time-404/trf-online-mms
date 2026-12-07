@@ -31,6 +31,8 @@ Jika log menyebut migrasi/provisioning mungkin mengubah database:
 
 Tes lokal/CI untuk jalur ini: `sh deploy/release.test.sh`; seluruh layanan eksternal memakai stub dan arsip/source disposable.
 
+Rollback manual memeriksa image API dan web target sebelum mengubah tag. Jika aktivasi atau readiness tag target gagal, skrip mencoba mengembalikan tag dan runtime sebelumnya tanpa mengubah database. Bila pemulihan itu juga gagal, perintah keluar nonzero dan meminta intervensi operator: cocokkan `RELEASE_TAG` di `deploy/.env` dengan container yang benar-benar berjalan, periksa log Compose dan `/api/health/ready`, lalu pulihkan image yang kompatibel dengan skema saat ini. Jangan menganggap pesan kegagalan rollback sebagai bukti bahwa runtime lama sudah aktif.
+
 ### Sebelum merge ke `main`
 - [ ] Semua PR yang masuk sudah direview dan CI-nya hijau, termasuk job `containers` (migrasi, `verify-schema.sql`, tes integrasi PostgreSQL).
 - [ ] Ada migrasi baru? Pastikan sifatnya *additive* (tambah tabel, kolom, index, atau constraint). Kalau migrasi menghapus atau mengubah data, rollback image saja tidak cukup, jadi rencanakan restore (lihat insiden "Data rusak").
