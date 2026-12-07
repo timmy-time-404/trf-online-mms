@@ -11,7 +11,7 @@ import { openDatabase } from './db/connection.ts';
 import { createApp } from './app.ts';
 import { createDiskStorage } from './modules/documents/storage.ts';
 import { signGrant } from './modules/documents/signing.ts';
-import { deliverDue, type SendWhatsApp } from './notifications/worker.ts';
+import { deliverDue, fonnteSender, type SendWhatsApp } from './notifications/worker.ts';
 import type { OutgoingMessage } from './notifications/render.ts';
 
 /** WP5: GA documents (upload, access, D4) and WhatsApp outbox delivery. */
@@ -157,6 +157,28 @@ try {
   [state] = await admin`select status,last_error from public.notification_outbox where id=${flaky!.id}`;
   assert.equal(state?.status, 'FAILED'); assert.equal(state?.last_error, 'Fonnte down');
   checks += 6;
+
+  // A successful HTTP status without Fonnte's positive acknowledgement must keep an OTP retryable.
+  const [otp] = await admin`insert into public.notification_outbox(recipient_phone,template_key,payload)
+    values ('082398454988','PHONE_VERIFICATION',${JSON.stringify({ code: '123456', minutes: 5 })}::jsonb) returning id`;
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response('{}', { status: 200 });
+    result = await deliverDue(runtime, { send: fonnteSender('test-token'), allowlist: 'all', documentLink: link });
+    assert.equal(result.retried, 1);
+    [state] = await admin`select status,attempts,next_attempt_at>now() as later from public.notification_outbox where id=${otp!.id}`;
+    assert.deepEqual({ ...state }, { status: 'PENDING', attempts: 1, later: true });
+
+    await admin`update public.notification_outbox set next_attempt_at=now() where id=${otp!.id}`;
+    globalThis.fetch = async () => new Response('{"status":true}', { status: 200 });
+    result = await deliverDue(runtime, { send: fonnteSender('test-token'), allowlist: 'all', documentLink: link });
+    assert.equal(result.sent, 1);
+    [state] = await admin`select status,attempts,sent_at from public.notification_outbox where id=${otp!.id}`;
+    assert.equal(state?.status, 'SENT'); assert.equal(state?.attempts, 2); assert.ok(state?.sent_at);
+    checks += 6;
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 
   // GA can remove a document while the TRF still waits for processing.
   const other = await newTRF('PM_APPROVED');
