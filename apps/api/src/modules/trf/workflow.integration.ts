@@ -117,6 +117,37 @@ try {
   await admin`update public.trfs set urgency_reference_date=current_date-1 where id=${resubmit}`;
   await expectStatus(request('EMPLOYEE', resubmit, 'resubmit'), 200);
   await assertMutation(resubmit, 'SUBMITTED', 'EMPLOYEE');
+  for (const [reviewer, stage] of [['HR', 'HOD_APPROVED'], ['PM', 'HR_APPROVED'], ['GA', 'PM_APPROVED']] as const) {
+    const revised = await fixture(stage);
+    await admin`update public.trfs set admin_dept_verify=${JSON.stringify({ verified: true, verifiedAt: '2026-01-01' })}::jsonb,
+      parallel_approval=${JSON.stringify({ hod: { status: 'APPROVED', actionAt: '2026-01-02' },
+        hr: { status: 'APPROVED', actionAt: '2026-01-03' } })}::jsonb,
+      pm_approval=${JSON.stringify({ approved: true, approvedAt: '2026-01-04' })}::jsonb,
+      ga_process=${JSON.stringify({ processed: true, processedAt: '2026-01-05' })}::jsonb,
+      ga_documents=${JSON.stringify({ flightTicket: { path: 'old/fixture.pdf' } })}::jsonb,
+      lumpsum_amount=150000,lumpsum_currency='IDR',lumpsum_note='Prior decision',
+      lumpsum_input_by=${users.get('HR')!},lumpsum_input_at=now() where id=${revised}`;
+    await expectStatus(request(reviewer, revised, 'revise', { remarks: 'Change travel dates' }), 200);
+    const response = await expectStatus(request('EMPLOYEE', revised, 'resubmit',
+      { startDate: '2027-02-01', endDate: '2027-02-03' }), 200);
+    const dto = await response.json() as Record<string, unknown>;
+    assert.equal(dto.status, 'SUBMITTED'); assert.equal(dto.startDate, '2027-02-01');
+    for (const key of ['adminDeptVerify', 'parallelApproval', 'pmApproval', 'gaProcess',
+      'lumpsumAmount', 'lumpsumCurrency', 'lumpsumNote', 'lumpsumInputBy', 'lumpsumInputAt'])
+      assert.equal(dto[key], undefined, `${reviewer}: stale ${key} in DTO`);
+    assert.deepEqual(dto.gaDocuments, {});
+    const [row] = await admin`select * from public.trfs where id=${revised}`;
+    assert.equal(row?.status, 'SUBMITTED');
+    for (const key of ['admin_dept_verify', 'parallel_approval', 'pm_approval', 'ga_process',
+      'lumpsum_amount', 'lumpsum_currency', 'lumpsum_note', 'lumpsum_input_by', 'lumpsum_input_at'])
+      assert.equal(row?.[key], null, `${reviewer}: stale ${key} in database`);
+    assert.deepEqual(row?.ga_documents, {});
+    assert.deepEqual(await counts(revised), { history: 2, outbox: 2 }, 'revision history and outbox remain');
+    await expectStatus(request('PM', revised, 'approve'), 409);
+    await expectStatus(request('ADMIN_DEPT', revised, 'verify', { decision: 'YES' }), 200);
+    await expectStatus(request('HOD', revised, 'approve'), 200);
+    await expectStatus(request('PM', revised, 'approve'), 409);
+  }
   assert.equal((await admin`select urgency_reference_date from public.trfs where id=${resubmit}`)[0]?.urgency_reference_date,null);
   const no = await fixture('SUBMITTED');
   await expectStatus(request('ADMIN_DEPT', no, 'verify', { decision: 'NO' }), 200);

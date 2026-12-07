@@ -79,7 +79,11 @@ export const insertRow = async (sql: Connection, input: Partial<CreateTRF>, depa
 };
 export const changeRow = async (sql: Connection, row: TrfRow, input: Partial<CreateTRF>, resubmit: boolean) => {
   const payload = { ...fields(sql, input), updated_at: new Date(),
-    ...(resubmit ? { status: 'SUBMITTED', submitted_at: new Date(), urgency_reference_date: null } : {}) };
+    ...(resubmit ? { status: 'SUBMITTED', submitted_at: new Date(), urgency_reference_date: null,
+      admin_dept_verify: null, parallel_approval: null, pm_approval: null,
+      ga_process: null, ga_documents: sql.json({}),
+      lumpsum_amount: null, lumpsum_currency: null, lumpsum_note: null,
+      lumpsum_input_by: null, lumpsum_input_at: null } : {}) };
   const [changed] = await sql<TrfRow[]>`update public.trfs set ${sql(payload)}
     where id=${row.id} and version=${row.version} and status=${row.status} and employee_id=${row.employee_id} returning *`;
   return changed;
