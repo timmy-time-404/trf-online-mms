@@ -573,7 +573,11 @@ try {
     request('GA','/early-recall-workflow',{action:'confirm_return',earlyRecallId:simultaneous.id,
       actualReturnDate:recallInput.proposedReturnDate,remarks:'Second confirmation'}),
   ]);
-  for (const response of bothReturns) await check(response,200);
+  assert.ok(bothReturns.every((response) => [200,409].includes(response.status))
+    && bothReturns.some((response) => response.status === 200), 'concurrent confirmations return success or a stale-state conflict');
+  checks += 2;
+  await check(request('HR','/early-recall-workflow',{action:'confirm_return',earlyRecallId:simultaneous.id,
+    actualReturnDate:recallInput.proposedReturnDate,remarks:'Idempotent retry'}),200);
   assert.equal((await admin`select count(*)::int as n from public.employee_os_ledger
     where early_recall_id=${simultaneous.id}`)[0]?.n,1);
   // Execute every allowed mutation role on a suitable real workflow fixture.
