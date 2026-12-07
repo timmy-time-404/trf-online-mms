@@ -10,7 +10,8 @@ vi.mock('@/api/client', () => ({ apiRequest: request }));
 vi.mock('@/store/gaProcess', () => ({ gaProcessTRF: process }));
 vi.mock('@/store', () => ({
   useAuthStore: () => ({ currentUser: { id: 'ga-1', username: 'ga', role: 'GA' } }),
-  useTRFStore: () => ({ getTRFsForProcessing: processing, forceRefreshTRFs: vi.fn() }),
+  useTRFStore: () => ({ getTRFsForProcessing: processing, forceRefreshTRFs: vi.fn(), fetchTRFs: vi.fn(),
+    trfPage: 1, trfTotal: 1, trfLoading: false, trfError: null }),
 }));
 vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));

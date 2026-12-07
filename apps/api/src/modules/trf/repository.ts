@@ -33,6 +33,30 @@ export const listRows = (sql: Connection, actor: Actor, status?: string, created
   ${createdFrom ? sql`and (t.created_at >= (${createdFrom}::date)::timestamp at time zone 'Asia/Makassar'
     or t.status not in ('GA_PROCESSED','REJECTED','CANCELLED'))` : sql``}
   order by t.created_at desc,t.id`;
+const listFilter = (sql: Connection, actor: Actor, status?: string, createdFrom?: string, search?: string) => sql`
+  ${visibility(sql, actor)} ${status ? sql`and t.status=${status}` : sql``}
+  ${createdFrom ? sql`and (t.created_at >= (${createdFrom}::date)::timestamp at time zone 'Asia/Makassar'
+    or t.status not in ('GA_PROCESSED','REJECTED','CANCELLED'))` : sql``}
+  ${search ? sql`and (t.trf_number ilike ${'%' + search + '%'} or t.travel_purpose ilike ${'%' + search + '%'}
+    or t.department ilike ${'%' + search + '%'} or e.employee_name ilike ${'%' + search + '%'}
+    or e.employee_code ilike ${'%' + search + '%'})` : sql``}`;
+export const pageRows = (sql: Connection, actor: Actor, page: number, size: number,
+  status?: string, createdFrom?: string, search?: string) => sql<TrfRow[]>`
+  select t.*,t.start_date::text,t.end_date::text,to_jsonb(e) as employee,${revisionNote(sql)}
+  from public.trfs t left join public.employees e on e.id=t.employee_id
+  where ${listFilter(sql,actor,status,createdFrom,search)}
+  order by t.created_at desc,t.id desc limit ${size} offset ${(page-1)*size}`;
+export const pageCount = async (sql: Connection, actor: Actor, status?: string, createdFrom?: string, search?: string) => {
+  const [row] = await sql`select count(*)::int as total from public.trfs t
+    left join public.employees e on e.id=t.employee_id where ${listFilter(sql,actor,status,createdFrom,search)}`;
+  return Number(row?.total ?? 0);
+};
+export const statusCounts = async (sql: Connection, actor: Actor, createdFrom?: string) => sql<{status:string;total:number}[]>`
+  select t.status,count(*)::int as total from public.trfs t
+  where ${visibility(sql,actor)}
+  ${createdFrom ? sql`and (t.created_at >= (${createdFrom}::date)::timestamp at time zone 'Asia/Makassar'
+    or t.status not in ('GA_PROCESSED','REJECTED','CANCELLED'))` : sql``}
+  group by t.status`;
 export const findRow = async (sql: Connection, id: string, lock = false) => {
   const [row] = await sql<TrfRow[]>`select t.*,t.start_date::text,t.end_date::text,to_jsonb(e) as employee,${revisionNote(sql)}
     from public.trfs t left join public.employees e on e.id=t.employee_id where t.id=${id}

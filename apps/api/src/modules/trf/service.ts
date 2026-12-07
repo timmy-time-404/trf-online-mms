@@ -14,11 +14,16 @@ function parse<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
   return result.data;
 }
 export const createTRFService = (db: ReturnType<typeof openDatabase>) => ({
-  list: async (actor: Actor, createdFrom?: string) => {
+  list: async (actor: Actor, page: number, status?: string, search?: string, createdFrom?: string) => {
     const users = actor.role==='SUPER_ADMIN' ? await activeApprovers(db) : [];
-    return (await repo.listRows(db, actor, undefined, createdFrom)).map((row) => ({...repo.trfDTO(row),
-      ...(actor.role==='SUPER_ADMIN' ? { blockedBy: missingApprover(row.status,users,row.department) } : {}) }));
+    const [rows,total] = await Promise.all([repo.pageRows(db,actor,page,50,status,createdFrom,search),
+      repo.pageCount(db,actor,status,createdFrom,search)]);
+    return { items: rows.map((row) => ({...repo.trfDTO(row),
+      ...(actor.role==='SUPER_ADMIN' ? { blockedBy: missingApprover(row.status,users,row.department) } : {}) })),
+      page, pageSize: 50, total };
   },
+  summary: async (actor: Actor, createdFrom?: string) => Object.fromEntries(
+    (await repo.statusCounts(db,actor,createdFrom)).map((row) => [row.status,Number(row.total)])),
   context: async (actor: Actor) => ({ employees: (await repo.formEmployees(db, actor)).map(repo.employeeDTO) }),
   detail: async (actor: Actor, id: string) => {
     const row = await repo.findRow(db, id);

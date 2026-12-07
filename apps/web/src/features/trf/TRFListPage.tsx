@@ -1,6 +1,7 @@
 import React from 'react';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
+import { allMatchingTRFs } from './listApi';
 
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { Button } from '@/components/ui/button';
@@ -96,13 +97,21 @@ const TRFListPage: React.FC = () => {
     (state) => state.deleteTRF,
   );
 
-  const { getVisibleTRFs, trfRange, setTRFRange } = useTRFStore();
+  const { getVisibleTRFs, trfRange, setTRFRange, fetchTRFs, trfPage, trfTotal,
+    trfLoading, trfError, trfStatusCounts } = useTRFStore();
 
   const [searchQuery, setSearchQuery] =
     React.useState('');
 
   const [statusFilter, setStatusFilter] =
     React.useState<TRFStatus | 'ALL'>('ALL');
+
+  React.useEffect(() => {
+    const timeout = window.setTimeout(() => { void fetchTRFs({ page: 1,
+      status: statusFilter === 'ALL' ? undefined : statusFilter, search: searchQuery.trim() || undefined }); },
+    searchQuery ? 250 : 0);
+    return () => window.clearTimeout(timeout);
+  }, [fetchTRFs, searchQuery, statusFilter, trfRange]);
 
   const [deleteDialogOpen, setDeleteDialogOpen] =
     React.useState(false);
@@ -164,7 +173,7 @@ const TRFListPage: React.FC = () => {
     );
 
   const handleExportAll = async () => {
-    if (filteredTRFs.length === 0) {
+    if (trfTotal === 0) {
       return;
     }
 
@@ -173,8 +182,14 @@ const TRFListPage: React.FC = () => {
     try {
       const { exportAllTRFsToExcel } = await import('@/utils/exportAllTRFsToExcel');
 
+      const exportUserId = currentUser?.id;
+      const exportRange = trfRange;
+      const allTRFs = await allMatchingTRFs({ range: exportRange,
+        status: statusFilter === 'ALL' ? undefined : statusFilter, search: searchQuery });
+      if (useAuthStore.getState().currentUser?.id !== exportUserId || useTRFStore.getState().trfRange !== exportRange)
+        throw new Error('Sesi atau rentang TRF berubah selama ekspor.');
       await exportAllTRFsToExcel(
-        filteredTRFs,
+        allTRFs,
         currentUser?.role,
       );
     } catch (error) {
@@ -235,20 +250,10 @@ const TRFListPage: React.FC = () => {
   };
 
   const summary = {
-      needVerification: visibleTRFs.filter(
-        (trf) => trf.status === 'SUBMITTED',
-      ).length,
-
-      needApproval: visibleTRFs.filter(
-        (trf) =>
-          trf.status === 'PENDING_APPROVAL',
-      ).length,
-
-      completed: visibleTRFs.filter(
-        (trf) => trf.status === 'GA_PROCESSED',
-      ).length,
-
-      total: visibleTRFs.length,
+      needVerification: trfStatusCounts.SUBMITTED ?? 0,
+      needApproval: trfStatusCounts.PENDING_APPROVAL ?? 0,
+      completed: trfStatusCounts.GA_PROCESSED ?? 0,
+      total: Object.values(trfStatusCounts).reduce((total,count) => total + count,0),
   };
 
   return (
@@ -274,7 +279,7 @@ const TRFListPage: React.FC = () => {
               onClick={handleExportAll}
               disabled={
                 isExporting ||
-                filteredTRFs.length === 0
+                trfTotal === 0
               }
               className="gap-2 border-green-300 text-green-700 hover:border-green-400 hover:bg-green-50"
             >
@@ -286,7 +291,7 @@ const TRFListPage: React.FC = () => {
 
               {isExporting
                 ? 'Exporting...'
-                : `Export Excel (${filteredTRFs.length})`}
+                : `Export Excel (${trfTotal})`}
             </Button>
           )}
 
@@ -380,7 +385,7 @@ const TRFListPage: React.FC = () => {
           </span>{' '}
           of{' '}
           <span className="font-semibold text-gray-700">
-            {visibleTRFs.length}
+            {trfTotal}
           </span>{' '}
           TRFs
         </div>
@@ -422,7 +427,9 @@ const TRFListPage: React.FC = () => {
         </div>
       </div>
 
-      {filteredTRFs.length === 0 && (
+      {trfLoading && <p role="status" className="text-sm text-gray-600">Memuat TRF...</p>}
+      {trfError && <div role="alert" className="text-sm text-red-700">{trfError} <Button variant="outline" onClick={() => void fetchTRFs()}>Coba lagi</Button></div>}
+      {!trfLoading && !trfError && filteredTRFs.length === 0 && (
         <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50 py-16 text-center">
           <FileText className="mx-auto mb-4 h-14 w-14 text-gray-300" />
 
@@ -474,6 +481,14 @@ const TRFListPage: React.FC = () => {
           }
         />
       )}
+
+      {trfTotal > 50 && <div className="flex items-center justify-end gap-3 text-sm">
+        <Button variant="outline" disabled={trfLoading || trfPage <= 1}
+          onClick={() => void fetchTRFs({ page: trfPage - 1 })}>Sebelumnya</Button>
+        <span>Halaman {trfPage} dari {Math.ceil(trfTotal / 50)}</span>
+        <Button variant="outline" disabled={trfLoading || trfPage * 50 >= trfTotal}
+          onClick={() => void fetchTRFs({ page: trfPage + 1 })}>Berikutnya</Button>
+      </div>}
 
       <ConfirmDialog
         open={deleteDialogOpen}

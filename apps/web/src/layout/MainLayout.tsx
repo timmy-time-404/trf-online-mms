@@ -269,24 +269,8 @@ const MainLayout: React.FC = () => {
    * indikator merah dengan aturan yang sama seperti halaman
    * Verify, Approvals, dan Process.
    */
-  const trfs = useTRFStore(
-    (state) => state.trfs,
-  );
-
-  const fetchTRFs = useTRFStore(
-    (state) => state.fetchTRFs,
-  );
-
-  const getTRFsForVerification = useTRFStore(
-    (state) => state.getTRFsForVerification,
-  );
-
-  const getTRFsForApproval = useTRFStore(
-    (state) => state.getTRFsForApproval,
-  );
-
-  const getTRFsForProcessing = useTRFStore(
-    (state) => state.getTRFsForProcessing,
+  const trfStatusCounts = useTRFStore(
+    (state) => state.trfStatusCounts,
   );
 
   const location = useLocation();
@@ -383,22 +367,6 @@ const MainLayout: React.FC = () => {
       replace: true,
     });
   };
-
-  /*
-   * Ambil data TRF ketika layout aktif.
-   * Setelah proses verify/approve/process, store juga
-   * melakukan refresh sehingga indikator ikut berubah.
-   */
-  React.useEffect(() => {
-    if (!currentUserId) {
-      return;
-    }
-
-    void fetchTRFs();
-  }, [
-    currentUserId,
-    fetchTRFs,
-  ]);
 
   /*
    * Early Recall badge menggunakan data yang sudah
@@ -515,14 +483,9 @@ const MainLayout: React.FC = () => {
       const role =
         currentUser.role as UserRole;
 
-      const department =
-        currentUser.department ?? '';
-
       if (role === 'ADMIN_DEPT') {
         counts.verify =
-          getTRFsForVerification(
-            department,
-          ).length;
+          trfStatusCounts.SUBMITTED ?? 0;
       }
 
       if (
@@ -531,10 +494,7 @@ const MainLayout: React.FC = () => {
         role === 'PM'
       ) {
         counts.approval =
-          getTRFsForApproval(
-            role,
-            department,
-          ).length;
+          trfStatusCounts[role === 'HOD' ? 'PENDING_APPROVAL' : role === 'HR' ? 'HOD_APPROVED' : 'HR_APPROVED'] ?? 0;
       }
 
       if (
@@ -542,7 +502,7 @@ const MainLayout: React.FC = () => {
         role === 'SUPER_ADMIN'
       ) {
         counts.process =
-          getTRFsForProcessing().length;
+          trfStatusCounts.PM_APPROVED ?? 0;
       }
 
       if (
@@ -639,16 +599,11 @@ const MainLayout: React.FC = () => {
       }
 
       return counts;
-    // The getters read the store directly; `trfs` re-runs the count when TRFs change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [
       currentUser,
-      getTRFsForApproval,
-      getTRFsForProcessing,
-      getTRFsForVerification,
       earlyRecallRecords,
       rosterQueueCount,
-      trfs,
+      trfStatusCounts,
     ]);
 
   const getNavigationBadgeCount = (

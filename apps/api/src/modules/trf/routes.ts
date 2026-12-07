@@ -3,7 +3,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
-import { businessDate } from '@trf/shared';
+import { businessDate, TRF_STATUSES } from '@trf/shared';
 import { etag, expectedVersion } from './concurrency.ts';
 import { requireRole, requireSession, type AuthEnv } from '../../middleware/auth.ts';
 import type { openDatabase } from '../../db/connection.ts';
@@ -31,7 +31,7 @@ export function createTRFRoutes(db: ReturnType<typeof openDatabase>, origin: str
   app.use('*', bodyLimit({ maxSize: 256 * 1024, onError: (c) => c.json({ message: 'Data TRF terlalu besar.' }, 413) }));
   const validateId: MiddlewareHandler<AuthEnv> = async (c, next) => {
     const id = c.req.param('id') ?? '';
-    const namedRead = c.req.method === 'GET' && ['context', 'queue'].includes(id) && c.req.path.endsWith('/' + id);
+    const namedRead = c.req.method === 'GET' && ['context', 'queue', 'summary'].includes(id) && c.req.path.endsWith('/' + id);
     if (!namedRead && !z.uuid().safeParse(id).success) return c.json({ message: 'ID TRF tidak valid.' }, 400);
     await next();
   };
@@ -45,9 +45,21 @@ export function createTRFRoutes(db: ReturnType<typeof openDatabase>, origin: str
     const from = c.req.query('from');
     if (from !== undefined && from !== 'all' && !z.iso.date().safeParse(from).success)
       return c.json({ message: 'Parameter from harus berupa tanggal (YYYY-MM-DD) atau all.' }, 400);
-    const items=await service.list(c.get('actor'), from === 'all' ? undefined : from ?? addMonths(businessDate(), -12));
-    c.header('ETag',`"${createHash('sha256').update(JSON.stringify(items)).digest('hex')}"`);
-    return c.json(items);
+    const page = Number(c.req.query('page') ?? '1');
+    if (!Number.isSafeInteger(page) || page < 1 || page > 100000) return c.json({ message: 'Parameter page tidak valid.' },400);
+    const status = c.req.query('status');
+    if (status && !TRF_STATUSES.includes(status as typeof TRF_STATUSES[number])) return c.json({ message: 'Status tidak valid.' },400);
+    const search = c.req.query('search')?.trim();
+    if (search && search.length > 100) return c.json({ message: 'Pencarian terlalu panjang.' },400);
+    const result=await service.list(c.get('actor'),page,status,search,from === 'all' ? undefined : from ?? addMonths(businessDate(), -12));
+    c.header('ETag',`"${createHash('sha256').update(JSON.stringify(result)).digest('hex')}"`);
+    return c.json(result);
+  });
+  app.get('/summary', async (c) => {
+    const from = c.req.query('from');
+    if (from !== undefined && from !== 'all' && !z.iso.date().safeParse(from).success)
+      return c.json({ message: 'Parameter from tidak valid.' },400);
+    return c.json(await service.summary(c.get('actor'),from === 'all' ? undefined : from ?? addMonths(businessDate(),-12)));
   });
   app.get('/context', async (c) => c.json(await service.context(c.get('actor'))));
   app.get('/queue', async (c) => c.json(await workflow.queue(c.get('actor'))));

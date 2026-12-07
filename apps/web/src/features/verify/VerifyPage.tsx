@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import TRFPagination from '@/features/trf/TRFPagination';
 import type { WorkflowAction } from '@/workflow/trfWorkflow';
 
 const VerifyPage: React.FC = () => {
@@ -37,7 +38,7 @@ const VerifyPage: React.FC = () => {
 
   const {
     getTRFsForVerification,
-    fetchTRFs,
+    fetchTRFs, trfPage, trfTotal, trfLoading, trfError,
     handleVerify
   } = useTRFStore();
 
@@ -48,7 +49,7 @@ const VerifyPage: React.FC = () => {
 
   // Auto Fetch
   useEffect(() => {
-    fetchTRFs();
+    void fetchTRFs({ status: 'SUBMITTED', page: 1, search: undefined });
   }, [fetchTRFs]);
 
   // Get TRFs for current Admin Dept's department
@@ -91,6 +92,7 @@ const VerifyPage: React.FC = () => {
     setSelectedTRF(null);
     setVerifyAction(null);
     setRemarks('');
+    if (success) await fetchTRFs({ status: 'SUBMITTED', page: 1 });
   };
 
   const formatDate = (dateString?: string) => {
@@ -120,7 +122,7 @@ const VerifyPage: React.FC = () => {
               <CheckSquare className="w-6 h-6 text-purple-600" />
             </div>
             <div>
-              <p className="text-2xl font-bold text-purple-900">{trfsForVerification.length}</p>
+              <p className="text-2xl font-bold text-purple-900">{trfTotal}</p>
               <p className="text-sm text-purple-700">Pending Verification</p>
             </div>
           </CardContent>
@@ -139,7 +141,9 @@ const VerifyPage: React.FC = () => {
       </div>
 
       {/* TRF List */}
-      {trfsForVerification.length === 0 ? (
+      {trfLoading && <p role="status">Memuat TRF...</p>}
+      {trfError && <p role="alert">{trfError}</p>}
+      {!trfLoading && !trfError && trfsForVerification.length === 0 ? (
         <Card className="border shadow-sm">
           <CardContent className="p-12 text-center">
             <CheckCircle className="w-16 h-16 mx-auto mb-4 text-gray-300" />
@@ -236,6 +240,8 @@ const VerifyPage: React.FC = () => {
       )}
 
       {/* Verify Dialog */}
+      <TRFPagination page={trfPage} total={trfTotal} loading={trfLoading}
+        onPage={(page) => void fetchTRFs({ page })} />
       <Dialog open={verifyDialogOpen} onOpenChange={setVerifyDialogOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader className="gap-4">

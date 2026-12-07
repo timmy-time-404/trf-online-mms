@@ -76,7 +76,7 @@ try {
   }
   for (const role of USER_ROLES) {
     const response = await expectStatus(request(role, ''), 200);
-    const rows = await response.json() as { id: string; employeeId: string; startDate: string }[];
+    const { items: rows } = await response.json() as { items: { id: string; employeeId: string; startDate: string }[] };
     const actual = rows.filter((r) => createdTRFs.includes(r.id));
     const expected = role === 'EMPLOYEE' ? createdTRFs.slice(0, 1) : ['ADMIN_DEPT', 'HOD'].includes(role) ? createdTRFs.slice(0, 2) : createdTRFs;
     assert.deepEqual(actual.map((r) => r.id).sort(), [...expected].sort());
@@ -84,11 +84,11 @@ try {
   }
   await expectStatus(request('EMPLOYEE', '/' + createdTRFs[2]), 404);
   await admin`update public.users set employee_id=null where id=${userIds.get('EMPLOYEE')!}`;
-  const fallback = await (await expectStatus(request('EMPLOYEE', ''), 200)).json() as { id: string }[];
-  assert.deepEqual(fallback.map((row) => row.id), [createdTRFs[0]]);
+  const fallback = await (await expectStatus(request('EMPLOYEE', ''), 200)).json() as { items: { id: string }[] };
+  assert.deepEqual(fallback.items.map((row) => row.id), [createdTRFs[0]]);
   await admin`update public.users set employee_id=${employeeA} where id=${userIds.get('EMPLOYEE')!}`;
   await admin`update public.users set department=' ' where id=${userIds.get('HOD')!}`;
-  assert.deepEqual(await (await expectStatus(request('HOD', ''), 200)).json(), []);
+  assert.deepEqual((await (await expectStatus(request('HOD', ''), 200)).json() as { items: unknown[] }).items, []);
   await admin`update public.users set department=' HRMD ' where id=${userIds.get('HOD')!}`;
   await expectStatus(request('EMPLOYEE', '/context'), 200);
   // Q4: finished TRFs older than 12 months are hidden by default; ones still in progress never are.
@@ -99,13 +99,42 @@ try {
       from public.employees where id=${employeeA}`;
     createdTRFs.push(id);
   }
-  const listIds = async (query: string) => ((await (await expectStatus(request('HR', query), 200)).json()) as { id: string }[]).map((r) => r.id);
+  const listIds = async (query: string) => ((await (await expectStatus(request('HR', query), 200)).json()) as { items: { id: string }[] }).items.map((r) => r.id);
   const recent = await listIds('');
   assert.ok(!recent.includes(oldDone) && recent.includes(oldOpen), 'default hides old finished TRFs only');
   const everything = await listIds('?from=all');
   assert.ok(everything.includes(oldDone) && everything.includes(oldOpen), 'from=all returns every TRF');
   assert.ok((await listIds('?from=2020-01-01')).includes(oldDone), 'an explicit date reaches further back');
   await expectStatus(request('HR', '?from=yesterday'), 400);
+  await expectStatus(request('HR', '?page=0'), 400);
+  await expectStatus(request('HR', '?status=INVALID'), 400);
+  const bulkEmployees = await admin<{ id: string }[]>`insert into public.employees(employee_code,employee_name,department)
+    select 'WP1-BULK-' || g,'Bulk Employee ' || g,case when g%2=0 then 'HRMD' else 'Survey' end
+    from generate_series(1,200) g returning id`;
+  const bulkIds = bulkEmployees.map((row) => row.id);
+  await admin`insert into public.trfs(employee_id,department,travel_purpose,start_date,end_date,status)
+    select e.id,e.department,'TRAINING','2027-01-01','2027-01-02','GA_PROCESSED'
+    from public.employees e cross join generate_series(1,30) g where e.id in ${admin(bulkIds)}`;
+  const pageResponse = await expectStatus(request('HR', '?page=1'), 200);
+  const pageText = await pageResponse.clone().text();
+  const firstPage = await pageResponse.json() as { items: { id: string; createdAt: string }[]; total: number; pageSize: number };
+  assert.equal(firstPage.items.length,50); assert.equal(firstPage.pageSize,50);
+  assert.ok(firstPage.total >= 6000 && pageText.length < 250_000, '6000 rows still return one bounded page');
+  assert.deepEqual(firstPage.items.map((row) => row.id),
+    [...firstPage.items].sort((a,b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).map((row) => row.id));
+  const lastPage = await (await expectStatus(request('HR', '?page=' + Math.ceil(firstPage.total/50)),200)).json() as {items: unknown[];total:number};
+  assert.ok(lastPage.items.length > 0 && lastPage.items.length <= 50); assert.equal(lastPage.total,firstPage.total);
+  assert.deepEqual((await (await expectStatus(request('HR','?page=100000'),200)).json() as {items: unknown[]}).items,[]);
+  const hodPage = await (await expectStatus(request('HOD','?page=1'),200)).json() as {total:number};
+  assert.ok(hodPage.total >= 3000 && hodPage.total < firstPage.total);
+  const ownerPage = await (await expectStatus(request('EMPLOYEE','?page=1'),200)).json() as {total:number};
+  assert.ok(ownerPage.total < 10, 'role scope excludes bulk employees');
+  const searchPage = await (await expectStatus(request('HR','?search=Bulk%20Employee%20200'),200)).json() as {total:number;items:unknown[]};
+  assert.equal(searchPage.total,30); assert.equal(searchPage.items.length,30);
+  const summary = await (await expectStatus(request('HR','/summary'),200)).json() as Record<string,number>;
+  assert.ok((summary.GA_PROCESSED ?? 0) >= 6000);
+  await admin`delete from public.trfs where employee_id in ${admin(bulkIds)}`;
+  await admin`delete from public.employees where id in ${admin(bulkIds)}`;
   await expectStatus(request('HOD', '/not-an-id'), 400);
   // D8: preserve the legacy fixture dates with a late submission reason.
   const input = { lateSubmissionReason: 'Integration fixture', employeeId: employeeA, department: 'spoofed', travelPurpose: 'TRAINING', startDate: '2026-12-01', endDate: '2026-12-02', purposeRemarks: 'Training', travelArrangements: [] };

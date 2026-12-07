@@ -1,5 +1,6 @@
 import { formatPurposes } from '@/features/trf/components/travelPurposeEntries';
 import TRFNotice from '@/features/trf/components/TRFNotice';
+import TRFPagination from '@/features/trf/TRFPagination';
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -48,7 +49,7 @@ const ApprovalPage: React.FC = () => {
 
   const {
     getTRFsForApproval,
-    fetchTRFs,
+    fetchTRFs, trfPage, trfTotal, trfLoading, trfError,
     handleApproval
   } = useTRFStore();
 
@@ -63,9 +64,12 @@ const ApprovalPage: React.FC = () => {
   const userRole = currentUser?.role as UserRole;
 
   // Auto Fetch Wajib
+  const approvalStatus = currentUser?.role === 'HOD' ? 'PENDING_APPROVAL'
+    : currentUser?.role === 'HR' ? 'HOD_APPROVED'
+    : currentUser?.role === 'PM' ? 'HR_APPROVED' : undefined;
   useEffect(() => {
-    fetchTRFs();
-  }, [fetchTRFs]);
+    void fetchTRFs({ status: approvalStatus, page: 1, search: undefined });
+  }, [fetchTRFs, approvalStatus]);
 
   /* =========================================================
      FILTER TRF BERDASARKAN WORKFLOW (SEQUENTIAL)
@@ -124,6 +128,7 @@ const ApprovalPage: React.FC = () => {
     setSelectedTRF(null);
     setAction(null);
     setRemarks('');
+    if (success) await fetchTRFs({ status: approvalStatus, page: 1 });
   };
 
   /* =========================================================
@@ -137,7 +142,9 @@ const ApprovalPage: React.FC = () => {
         Approval - {userRole}
       </h1>
 
-      {pendingTRFs.length === 0 && (
+      {trfLoading && <p role="status">Memuat TRF...</p>}
+      {trfError && <p role="alert">{trfError}</p>}
+      {!trfLoading && !trfError && pendingTRFs.length === 0 && (
         <Card>
           <CardContent className="p-10 text-center text-gray-500">
             No pending approvals
@@ -235,6 +242,9 @@ const ApprovalPage: React.FC = () => {
       })}
 
       {/* ================= DIALOG MULTI-FUNGSI (APPROVE, REVISE, REJECT) ================= */}
+
+      <TRFPagination page={trfPage} total={trfTotal} loading={trfLoading}
+        onPage={(page) => void fetchTRFs({ page })} />
 
       <Dialog
         open={!!selectedTRF}

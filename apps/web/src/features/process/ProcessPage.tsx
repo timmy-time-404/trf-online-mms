@@ -1,6 +1,7 @@
 import { formatPurposes } from '@/features/trf/components/travelPurposeEntries';
 import TRFNotice from '@/features/trf/components/TRFNotice';
-import React, { useState } from 'react';
+import TRFPagination from '@/features/trf/TRFPagination';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -47,7 +48,8 @@ const ProcessPage: React.FC = () => {
   const navigate = useNavigate();
   const { currentUser } = useAuthStore();
   // ✅ MENGGUNAKAN forceRefreshTRFs agar UI lebih responsif
-  const { getTRFsForProcessing, forceRefreshTRFs } = useTRFStore();
+  const { getTRFsForProcessing, forceRefreshTRFs, fetchTRFs, trfPage, trfTotal, trfLoading, trfError } = useTRFStore();
+  useEffect(() => { void fetchTRFs({ status: 'PM_APPROVED', page: 1, search: undefined }); }, [fetchTRFs]);
 
   const [selectedTRF, setSelectedTRF] = useState<TRF | null>(null);
   const [processDialogOpen, setProcessDialogOpen] = useState(false);
@@ -195,14 +197,16 @@ const ProcessPage: React.FC = () => {
               <Plane className="w-6 h-6 text-green-600" />
             </div>
             <div>
-              <p className="text-2xl font-bold text-green-900">{trfsForProcessing.length}</p>
+              <p className="text-2xl font-bold text-green-900">{trfTotal}</p>
               <p className="text-sm text-green-700">Siap diproses</p>
             </div>
           </CardContent>
         </Card>
       </div>
 
-      {trfsForProcessing.length === 0 ? (
+      {trfLoading && <p role="status">Memuat TRF...</p>}
+      {trfError && <p role="alert">{trfError}</p>}
+      {!trfLoading && !trfError && trfsForProcessing.length === 0 ? (
         <Card className="border shadow-sm">
           <CardContent className="p-12 text-center">
             <CheckCircle className="w-16 h-16 text-gray-300 mx-auto mb-4" />
@@ -277,6 +281,8 @@ const ProcessPage: React.FC = () => {
       )}
 
       {/* Process Dialog */}
+      <TRFPagination page={trfPage} total={trfTotal} loading={trfLoading}
+        onPage={(page) => void fetchTRFs({ page })} />
       <Dialog open={processDialogOpen} onOpenChange={setProcessDialogOpen}>
         <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>

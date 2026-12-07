@@ -174,6 +174,12 @@ export const useAuthStore = create<AuthState>()(
 
 interface TRFState {
   trfs: TRF[];
+  trfPage: number;
+  trfTotal: number;
+  trfLoading: boolean;
+  trfError: string | null;
+  trfStatusCounts: Record<string, number>;
+  trfQuery: { page: number; status?: TRFStatus; search?: string };
   statusHistory: StatusHistory[];
   employees: Employee[];
   users: User[];
@@ -200,7 +206,7 @@ interface TRFState {
   ) => Promise<void>;
   deleteEmployee: (id: string) => Promise<void>;
 
-  fetchTRFs: () => Promise<void>;
+  fetchTRFs: (query?: Partial<TRFState['trfQuery']>) => Promise<void>;
   /** `recent`: finished TRFs from the last 12 months (server default) plus all in progress. */
   trfRange: 'recent' | 'all';
   setTRFRange: (range: 'recent' | 'all') => Promise<void>;
@@ -269,10 +275,18 @@ interface TRFState {
   enableUser: (id: string) => Promise<void>;
 }
 
+let trfRequestGeneration = 0;
+
 export const useTRFStore = create<TRFState>()(
   persist(
     (set, get) => ({
       trfs: [],
+      trfPage: 1,
+      trfTotal: 0,
+      trfLoading: false,
+      trfError: null,
+      trfStatusCounts: {},
+      trfQuery: { page: 1 },
       trfRange: 'recent',
       statusHistory: [],
       employees: [],
@@ -335,20 +349,37 @@ export const useTRFStore = create<TRFState>()(
       },
 
       setTRFRange: async (trfRange) => {
-        set({ trfRange });
-        await get().fetchTRFs();
+        set({ trfRange, trfs: [], trfPage: 1, trfTotal: 0 });
+        await get().fetchTRFs({ page: 1 });
       },
 
-      fetchTRFs: async () => {
+      fetchTRFs: async (changes) => {
         const userId = useAuthStore.getState().currentUser?.id;
-        const [trfs, context] = await Promise.all([
-          apiRequest<TRF[]>(get().trfRange === 'all' ? '/trfs?from=all' : '/trfs'),
-          apiRequest<{ employees: Employee[] }>('/trfs/context'),
-        ]);
-        if (useAuthStore.getState().currentUser?.id !== userId) return;
-        const employees = new Map(context.employees.map((employee) => [employee.id, employee]));
-        for (const trf of trfs) if (trf.employee) employees.set(trf.employee.id, trf.employee);
-        set({ trfs, employees: [...employees.values()] });
+        const range = get().trfRange;
+        const query = { ...get().trfQuery, ...changes };
+        const generation = ++trfRequestGeneration;
+        set({ trfQuery: query, trfLoading: true, trfError: null,
+          ...(changes ? { trfs: [], trfTotal: 0 } : {}) });
+        const params = new URLSearchParams({ page: String(query.page) });
+        if (range === 'all') params.set('from','all');
+        if (query.status) params.set('status',query.status);
+        if (query.search?.trim()) params.set('search',query.search.trim());
+        try {
+          const [result, trfStatusCounts] = await Promise.all([
+            apiRequest<{ items: TRF[]; total: number; page: number; pageSize: number }>('/trfs?' + params),
+            apiRequest<Record<string,number>>(range === 'all' ? '/trfs/summary?from=all' : '/trfs/summary'),
+          ]);
+          if (generation !== trfRequestGeneration || get().trfRange !== range ||
+            useAuthStore.getState().currentUser?.id !== userId) return;
+          const employees = new Map(get().employees.map((employee) => [employee.id, employee]));
+          for (const trf of result.items) if (trf.employee) employees.set(trf.employee.id, trf.employee);
+          set({ trfs: result.items, trfPage: result.page, trfTotal: result.total,
+            trfStatusCounts, employees: [...employees.values()], trfLoading: false });
+        } catch (error) {
+          if (generation === trfRequestGeneration && get().trfRange === range &&
+            useAuthStore.getState().currentUser?.id === userId)
+            set({ trfLoading: false, trfError: error instanceof Error ? error.message : 'Gagal memuat TRF.' });
+        }
       },
 
       getTRFById: (id) => {
@@ -737,7 +768,9 @@ export const useDashboardStore =
   }));
 
 function clearBusinessData() {
-  useTRFStore.setState({ trfs: [], employees: [], users: [], statusHistory: [],
+  trfRequestGeneration++;
+  useTRFStore.setState({ trfs: [], trfPage: 1, trfTotal: 0, trfLoading: false, trfError: null,
+    trfStatusCounts: {}, trfQuery: { page: 1 }, trfRange: 'recent', employees: [], users: [], statusHistory: [],
     referenceMaster: { departments: [], purposes: [], transports: [], accommodations: [] } });
   useDashboardStore.setState({ stats: EMPTY_DASHBOARD_STATS, weeklyTravel: createEmptyWeeklyTravel(), isLoadingStats: false });
   useNotificationStore.getState().reset();
