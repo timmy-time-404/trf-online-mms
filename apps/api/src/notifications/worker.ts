@@ -14,8 +14,12 @@ export const fonnteSender = (token: string): SendWhatsApp => async (target, mess
   const response = await fetch('https://api.fonnte.com/send', {
     method: 'POST', headers: { Authorization: token }, body: form, signal: AbortSignal.timeout(20_000),
   });
-  const body = await response.json().catch(() => ({})) as { status?: boolean; reason?: string };
-  if (!response.ok || body.status === false) throw new Error(body.reason ?? `Fonnte HTTP ${response.status}`);
+  if (!response.ok) throw new Error(`Fonnte HTTP ${response.status}`);
+  const body: unknown = await response.json().catch(() => null);
+  if (!body || typeof body !== 'object' || Array.isArray(body) || !('status' in body))
+    throw new Error('Fonnte acknowledgement missing or invalid.');
+  if (body.status !== true) throw new Error(body.status === false
+    ? 'Fonnte rejected delivery.' : 'Fonnte acknowledgement missing or invalid.');
 };
 
 export interface WorkerOptions {
