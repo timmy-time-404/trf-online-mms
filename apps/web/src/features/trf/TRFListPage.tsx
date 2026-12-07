@@ -216,6 +216,7 @@ const TRFListPage: React.FC = () => {
         toast.error('TRF gagal dihapus. Muat ulang data dan coba kembali.');
         return;
       }
+      await fetchTRFs();
       toast.success('TRF berhasil dihapus.');
       setTrfToDelete(null);
       setDeleteDialogOpen(false);
