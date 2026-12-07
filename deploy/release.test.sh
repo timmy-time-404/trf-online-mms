@@ -30,6 +30,10 @@ cat > "$test_dir/bin/docker" <<'EOF'
 tag=${RELEASE_TAG:-$(sed -n 's/^RELEASE_TAG=//p' deploy/.env)}
 printf 'docker tag=%s %s\n' "$tag" "$*" >> "$TEST_LOG"
 case "$*" in *'exec -T db pg_dump'*) printf 'disposable dump\n' ;; esac
+case "$*" in
+  'image inspect trf-api:old') test "${MISSING_API_IMAGE:-0}" != 1 || exit 1 ;;
+  'image inspect trf-web:old') test "${MISSING_WEB_IMAGE:-0}" != 1 || exit 1 ;;
+esac
 if test "$tag" = new; then
   case "$*" in
     *' build') test "${FAIL_STAGE:-}" != build || exit 1 ;;
@@ -41,6 +45,7 @@ case "$*" in
   *'up -d --wait'*)
     if test "${DOCKER_FAIL_NEW_UP:-0}" = 1 && test "$tag" = new; then exit 1; fi
     if test "${DOCKER_FAIL_OLD_UP:-0}" = 1 && test "$tag" = old; then exit 1; fi
+    if test "${DOCKER_FAIL_CURRENT_UP:-0}" = 1 && test "$tag" = current; then exit 1; fi
     printf '%s\n' "$tag" > "$TEST_DIR/runtime-tag"
     ;;
 esac
@@ -54,7 +59,7 @@ count=0
 test ! -f "$TEST_DIR/count" || count=$(cat "$TEST_DIR/count")
 count=$((count + 1))
 printf '%s\n' "$count" > "$TEST_DIR/count"
-if test "${CURL_MODE:-ok}" = fail || { test "${CURL_FAIL_AFTER:-0}" -gt 0 && test "$count" -gt "$CURL_FAIL_AFTER"; }; then exit 22; fi
+if test "${CURL_MODE:-ok}" = fail || { test -n "${CURL_FAIL_FOR_TAG:-}" && test "$CURL_FAIL_FOR_TAG" = "$(sed -n 's/^RELEASE_TAG=//p' deploy/.env)"; } || { test "${CURL_FAIL_AFTER:-0}" -gt 0 && test "$count" -gt "$CURL_FAIL_AFTER"; }; then exit 22; fi
 exit 0
 EOF
 cat > "$test_dir/bin/tar" <<'EOF'
@@ -161,4 +166,56 @@ if TRF_ROOT="$test_dir/foundation" TRF_BACKUPS="$test_dir/backups" \
 fi
 if grep -q 'Rolled back' "$test_dir/output"; then exit 1; fi
 unset CURL_MODE
+
+prepare_rollback() {
+  reset_case
+  printf 'RELEASE_TAG=current\nAPP_DOMAIN=example.invalid\n' > "$test_dir/foundation/deploy/.env"
+  printf 'current\n' > "$test_dir/runtime-tag"
+}
+run_rollback() {
+  if TRF_ROOT="$test_dir/foundation" TRF_BACKUPS="$test_dir/backups" \
+    sh "$repo/deploy/release.sh" rollback old > "$test_dir/output" 2>&1; then return 0; else return "$?"; fi
+}
+assert_rollback_restored() {
+  grep -q '^RELEASE_TAG=current$' "$test_dir/foundation/deploy/.env"
+  grep -q '^current$' "$test_dir/runtime-tag"
+  if grep -q 'Rolled back to old' "$test_dir/output"; then return 1; fi
+}
+
+prepare_rollback
+run_rollback
+grep -q '^RELEASE_TAG=old$' "$test_dir/foundation/deploy/.env"
+grep -q '^old$' "$test_dir/runtime-tag"
+grep -q 'Rolled back to old' "$test_dir/output"
+
+for missing in API WEB; do
+  prepare_rollback
+  if test "$missing" = API; then MISSING_API_IMAGE=1; export MISSING_API_IMAGE
+  else MISSING_WEB_IMAGE=1; export MISSING_WEB_IMAGE; fi
+  if run_rollback; then echo "Missing $missing image accepted." >&2; exit 1; fi
+  assert_rollback_restored
+  unset MISSING_API_IMAGE MISSING_WEB_IMAGE
+done
+
+prepare_rollback
+DOCKER_FAIL_OLD_UP=1; export DOCKER_FAIL_OLD_UP
+if run_rollback; then echo 'Failed rollback startup accepted.' >&2; exit 1; fi
+assert_rollback_restored
+grep -q 'restoring current' "$test_dir/output"
+unset DOCKER_FAIL_OLD_UP
+
+prepare_rollback
+CURL_FAIL_FOR_TAG=old; export CURL_FAIL_FOR_TAG
+if run_rollback; then echo 'Failed rollback readiness accepted.' >&2; exit 1; fi
+assert_rollback_restored
+grep -q 'restoring current' "$test_dir/output"
+unset CURL_FAIL_FOR_TAG
+
+prepare_rollback
+DOCKER_FAIL_OLD_UP=1 DOCKER_FAIL_CURRENT_UP=1; export DOCKER_FAIL_OLD_UP DOCKER_FAIL_CURRENT_UP
+if run_rollback; then echo 'Failed rollback recovery accepted.' >&2; exit 1; fi
+assert_rollback_restored
+grep -q 'operator intervention' "$test_dir/output"
+unset DOCKER_FAIL_OLD_UP DOCKER_FAIL_CURRENT_UP
+
 echo 'Disposable release failure recovery, readiness and rollback tests passed.'

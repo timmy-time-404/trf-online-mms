@@ -79,6 +79,19 @@ restore_previous() {
   exit 1
 }
 
+restore_rollback() {
+  trap - EXIT HUP INT TERM
+  echo "Rollback to $tag failed; restoring $previous. Database migrations are forward-only." >&2
+  if ! set_tag "$previous"; then
+    echo "Could not restore RELEASE_TAG; operator intervention is required before running Compose." >&2
+    exit 1
+  fi
+  if ! $FULL up -d --wait --wait-timeout 180 --no-build --pull never || ! readiness; then
+    echo "Previous runtime could not be restored; operator intervention is required. Check running containers and RELEASE_TAG before retrying." >&2
+  fi
+  exit 1
+}
+
 case "$action" in
   release)
     archive=${3:-}
@@ -138,9 +151,17 @@ case "$action" in
     ;;
   rollback)
     docker image inspect "trf-api:$tag" >/dev/null 2>&1 || { echo "No images for $tag." >&2; exit 2; }
+    docker image inspect "trf-web:$tag" >/dev/null 2>&1 || { echo "No web image for $tag." >&2; exit 2; }
+    previous=$(grep '^RELEASE_TAG=' deploy/.env | cut -d= -f2)
+    case "$previous" in ''|*[!A-Za-z0-9._-]*) echo "Invalid previous release tag." >&2; exit 2 ;; esac
+    trap 'status=$?; if [ "$status" -ne 0 ]; then restore_rollback; fi' EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     set_tag "$tag"
-    $FULL up -d --wait --wait-timeout 180
+    $FULL up -d --wait --wait-timeout 180 --no-build --pull never
     readiness
+    trap - EXIT HUP INT TERM
     echo "Rolled back to $tag."
     ;;
   *)
