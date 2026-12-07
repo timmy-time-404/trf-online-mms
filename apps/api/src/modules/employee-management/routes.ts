@@ -13,11 +13,9 @@ const profile = z.object({
   phone: text.max(30).refine((v) => v.replace(/\D/g, '').length >= 8), department: text.max(200),
   section: optionalText, jobTitle: text.max(200), joinDate: date, pointOfHire: optionalText,
   rosterCode: z.enum(['4:2', '5:2', '6:2', '8:2', '10:2']), siteLocationId: z.uuid(), plannedD1: date,
-  // Q3b: the first password is made from it. Optional on update so older clients keep working.
+  // Kept on record only; the first password is the employee ID (owner decision 2026-12-07, replaces Q3b).
   birthDate: date.optional(),
 });
-/** Q3b: DDMMYYYY, e.g. 17081995 for 17 August 1995. */
-export const birthDatePassword = (birthDate: string) => birthDate.slice(8, 10) + birthDate.slice(5, 7) + birthDate.slice(0, 4);
 export function createEmployeeManagementRoutes(db: Database, origin: string) {
   const app = protectedRoutes(db, origin, ['HR', 'SUPER_ADMIN']);
   app.post('/', async (c) => {
@@ -44,7 +42,6 @@ export function createEmployeeManagementRoutes(db: Database, origin: string) {
       if (action === 'create' || action === 'update') {
         const p = parse(profile, body);
         birthDate = p.birthDate;
-        if (action === 'create' && !birthDate) throw new HTTPException(400, { message: 'Tanggal lahir wajib diisi.' });
         Object.assign(args, { p_employee_name: p.employeeName, p_employee_type: p.employeeType, p_email: p.email,
           p_phone: p.phone, p_department: p.department, p_section: p.section, p_job_title: p.jobTitle,
           p_join_date: p.joinDate, p_point_of_hire: p.pointOfHire, p_roster_code: p.rosterCode,
@@ -54,12 +51,14 @@ export function createEmployeeManagementRoutes(db: Database, origin: string) {
       else args.p_employee_id = parse(z.uuid(), body.employeeId);
       if (action === 'set_active') args.p_is_active = parse(z.boolean(), body.isActive);
       if (action === 'set_active' || action === 'reset_password') args.p_remarks = parse(text.max(1000), body.remarks);
+      // The first and every reset password is the employee ID; the user must change it at login (7-day expiry).
+      let temporaryPassword: string | null = null;
+      if (action === 'create') temporaryPassword = String(args.p_employee_code);
       if (action === 'reset_password') {
-        const [employee] = await tx<{ birth_date: string | null }[]>`select birth_date::text from public.employees where id=${String(args.p_employee_id)}`;
-        if (!employee?.birth_date) throw new HTTPException(400, { message: 'Isi tanggal lahir karyawan dulu (Edit), lalu reset password.' });
-        birthDate = employee.birth_date;
+        const [employee] = await tx<{ employee_code: string }[]>`select employee_code from public.employees where id=${String(args.p_employee_id)}`;
+        if (!employee) throw new HTTPException(404, { message: 'Employee tidak ditemukan.' });
+        temporaryPassword = employee.employee_code;
       }
-      const temporaryPassword = (action === 'create' || action === 'reset_password') && birthDate ? birthDatePassword(birthDate) : null;
       if (temporaryPassword) args.p_password_hash = await hash(temporaryPassword);
       const names: Record<string, string> = { create: 'create_employee_onboarding', update: 'update_employee_management',
         set_active: 'set_employee_management_active', reset_password: 'reset_employee_temporary_password' };

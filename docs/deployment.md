@@ -79,10 +79,31 @@ Database yang sekarang dipakai untuk UAT akan menjadi database production, tetap
    ```
    Login sebagai `superadmin`, ganti password, lalu hapus file tersebut: `sudo rm deploy/secrets/superadmin-credentials.json`.
 3. Rotasi secret yang pernah dipakai saat pengembangan: `document_signing_key`, password runtime (`runtime_password` + `provision-runtime`), dan token Fonnte. Lalu `$FULL up -d`.
-4. HR/GA memasukkan data asli: department (reference master), lokasi, hotel, karyawan dan akun, serta roster. Password awal karyawan adalah tanggal lahir masing-masing (Q3b), wajib diganti saat login pertama, dan kedaluwarsa setelah 7 hari kalau belum dipakai.
+4. Import karyawan dan akun dari daftar HR (bagian Import data karyawan). Lalu HR/GA melengkapi lokasi site, hotel, dan site + D1 tiap karyawan. Password awal adalah Employee ID (D17), wajib diganti saat login pertama, dan kedaluwarsa setelah 7 hari kalau belum dipakai.
 5. Di `deploy/.env`, set `WA_MODE=all` dan `PHONE_VERIFICATION=required` (Q6, lihat bagian Verifikasi nomor WhatsApp), lalu `$FULL up -d api`.
 6. Nyalakan backup: `sudo systemctl enable --now trf-backup.timer`. Jalankan backup pertama dan uji restore (`trf-restore-test`). Hapus snapshot dummy lama dari restic bila tidak diperlukan.
 7. Pasang heartbeat backup (`HEARTBEAT_URL`), lalu arahkan UptimeRobot ke `/api/health/ready`.
+
+## Import data karyawan
+
+HR mengisi template (satu baris per karyawan, kolom `app_role` untuk approver), lalu menyimpannya sebagai CSV UTF-8. Tanggal `first_join_date` harus `YYYY-MM-DD`. Aturannya ada di [decisions-2026-12-07.md](spec/decisions-2026-12-07.md).
+
+Import menambahkan department yang belum ada ke master data. Per karyawan, import membuat data employee, akun EMPLOYEE (username dan password awal = Employee ID), dan roster sesuai grade (D18). Kalau `app_role` bukan EMPLOYEE, ditambah akun `<employee_id>.<role>` dengan email yang sama (D20). Cycle belum dibuat: HR mengisi site dan D1 lewat Employee Management > Edit.
+
+```bash
+sudo install -m 600 employees.csv deploy/secrets/employees.csv
+# Dry run: memeriksa semua baris tanpa menyimpan.
+$FULL run --rm -v "$PWD/deploy/secrets/employees.csv:/import/employees.csv:ro" -e IMPORT_FILE=/import/employees.csv db-tools node dist/db/import-employees.js
+# Simpan.
+$FULL run --rm -v "$PWD/deploy/secrets/employees.csv:/import/employees.csv:ro" -e IMPORT_FILE=/import/employees.csv -e IMPORT_APPLY=1 db-tools node dist/db/import-employees.js
+sudo rm deploy/secrets/employees.csv
+```
+
+- Satu baris salah menggagalkan seluruh import dan tidak ada yang tersimpan. Pesannya menyebut nomor baris.
+- Karyawan dan username yang sudah ada dilewati, jadi import aman dijalankan ulang setelah HR memperbaiki file.
+- Peringatan muncul kalau sebuah department belum punya HOD atau Admin Dept, atau belum ada akun HR, PM, atau GA. Tanpa mereka, TRF berhenti di tahap itu.
+- `IMPORT_ACTOR` (default `superadmin`) harus akun SUPER_ADMIN atau HR yang aktif; namanya tercatat di audit Employee Management.
+
 ## Verifikasi nomor WhatsApp
 
 Keputusan Q6b: karyawan mengonfirmasi nomor WhatsApp-nya dengan kode 6 angka yang dikirim lewat WhatsApp, **saat login pertama** (setelah ganti password) dan **setiap kali nomor HP-nya diubah**. Selama belum terverifikasi, semua endpoint selain verifikasi menjawab 403 `PHONE_UNVERIFIED`, dan aplikasi mengarahkan karyawan ke `/verify-phone`.

@@ -479,10 +479,6 @@ React.FC = () => {
       return 'Date of Hire wajib diisi.';
     }
 
-    if (!form.birthDate) {
-      return 'Tanggal lahir wajib diisi (dipakai sebagai password awal).';
-    }
-
     if (
       !form.rosterCode
     ) {
@@ -556,7 +552,7 @@ React.FC = () => {
         joinDate:
           formDialog.form.joinDate,
         birthDate:
-          formDialog.form.birthDate,
+          formDialog.form.birthDate || undefined,
         pointOfHire:
           formDialog.form
             .pointOfHire.trim(),
@@ -717,7 +713,7 @@ React.FC = () => {
           }
 
           toast.success(
-            'Password direset ke tanggal lahir (DDMMYYYY).',
+            'Password direset ke Employee ID.',
           );
         }
 
@@ -1442,7 +1438,7 @@ React.FC = () => {
 
                   <div className="space-y-2">
                     <Label htmlFor="employee-birth-date">
-                      Tanggal Lahir *
+                      Tanggal Lahir (opsional)
                     </Label>
 
                     <Input
@@ -1457,9 +1453,6 @@ React.FC = () => {
                         )
                       }
                     />
-                    <p className="text-xs text-gray-500">
-                      Password awal = tanggal lahir (DDMMYYYY).
-                    </p>
                   </div>
 
                   <div className="space-y-2">
@@ -1735,8 +1728,8 @@ React.FC = () => {
                       <p className="mt-1 text-sm text-amber-800">
                         Username sama
                         dengan Employee ID.
-                        Password awal adalah
-                        tanggal lahir (DDMMYYYY),
+                        Password awal juga
+                        Employee ID,
                         wajib diganti saat login
                         pertama, dan tidak berlaku
                         lagi bila 7 hari tidak
