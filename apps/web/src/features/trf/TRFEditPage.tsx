@@ -1,4 +1,5 @@
 import LateSubmissionField from './components/LateSubmissionField';
+import { apiRequest } from '@/api/client';
 import { businessDate } from '@trf/shared';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -23,7 +24,7 @@ import {
   HR_LUMPSUM_OPTIONS,
   isHRLumpsumAmount,
 } from '@/lib/lumpsumOptions';
-import type { UpdateTRFInput, TravelArrangement, TravelPurposeEntry } from '@/types';
+import type { TRF, UpdateTRFInput, TravelArrangement, TravelPurposeEntry } from '@/types';
 import { Send, ArrowLeft, AlertTriangle, MessageSquare, CheckCircle2, Banknote } from 'lucide-react';
 import { toast } from 'sonner';
 import { validateTravelPurposeEntries } from '@/lib/trfValidation';
@@ -34,7 +35,17 @@ const TRFEditPage: React.FC = () => {
   const { currentUser } = useAuthStore();
   const { getTRFById, updateTRF, resubmitTRF, editAndApproveTRF, fetchAllData } = useTRFStore();
 
-  const trf = id ? getTRFById(id) : undefined;
+  const [fetchedTRF, setFetchedTRF] = useState<TRF | null | undefined>(undefined);
+  const trf = fetchedTRF === null ? undefined : fetchedTRF ?? (id ? getTRFById(id) : undefined);
+
+  useEffect(() => {
+    if (!id) return;
+    let current = true;
+    void apiRequest<TRF>('/trfs/' + encodeURIComponent(id))
+      .then((item) => { if (current) setFetchedTRF(item); })
+      .catch(() => { if (current) setFetchedTRF(null); });
+    return () => { current = false; };
+  }, [id]);
 
   const [purposeEntries, setPurposeEntries] = useState<TravelPurposeEntry[]>([
     createEmptyPurposeEntry(),
@@ -121,8 +132,8 @@ const TRFEditPage: React.FC = () => {
   if (!trf) {
     return (
       <div className="text-center py-12">
-        <h2 className="text-xl font-semibold text-gray-900">Loading TRF...</h2>
-        <p className="text-gray-500 mt-2">Fetching latest data....</p>
+        <h2 className="text-xl font-semibold text-gray-900">{fetchedTRF === null ? 'TRF tidak ditemukan' : 'Loading TRF...'}</h2>
+        <p className="text-gray-500 mt-2">{fetchedTRF === null ? 'TRF ini tidak ada atau Anda tidak berhak melihatnya.' : 'Fetching latest data....'}</p>
         <button
           onClick={() => navigate('/trf')}
           className="mt-4 text-blue-600 hover:text-blue-700"
