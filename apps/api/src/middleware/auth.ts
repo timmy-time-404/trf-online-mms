@@ -24,25 +24,28 @@ export const requireSession = (db: ReturnType<typeof openDatabase>, { allowTempo
     expires_at=least(now()+interval '30 minutes', s.created_at+interval '12 hours')
     from public.users u left join public.employees e on e.id=u.employee_id
       left join public.employees linked on linked.user_id=u.id
+      left join public.employees owner on u.username like owner.employee_code || '.%'
     where s.user_id=u.id and s.token_hash=${digest} and s.revoked_at is null
       and s.expires_at>now() and s.created_at>now()-interval '12 hours' and u.is_active=true and ${employeeAccountActive(db)}
     returning u.id,u.role,u.department,coalesce(u.employee_id,linked.id) as employee_id,
-      u.username,coalesce(e.employee_name,linked.employee_name,u.username) as display_name,s.expires_at,
-      u.must_change_password,coalesce(e.phone,linked.phone) as phone,
-      coalesce(e.phone_verified,linked.phone_verified) as phone_verified`;
+      u.username,coalesce(e.employee_name,linked.employee_name,owner.employee_name,u.username) as display_name,s.expires_at,
+      u.must_change_password,coalesce(e.phone,linked.phone,owner.phone) as phone,
+      coalesce(e.phone_verified,linked.phone_verified,owner.phone_verified) as phone_verified`;
   const role = userRoleSchema.safeParse(row?.role);
   if (!row || !role.success) {
     deleteCookie(c, '__Host-trf-session', { path: '/', secure: true, httpOnly: true, sameSite: 'Lax' });
     return c.json({ message: 'Sesi berakhir.' }, 401);
   }
-  if (row.must_change_password && !allowTemporaryPassword) {
-    return c.json({ message: 'Ubah temporary password sebelum melanjutkan.' }, 403);
-  }
   // Q6b: once required, an unconfirmed WhatsApp number blocks everything except confirming it.
-  if (!row.must_change_password && !allowUnverifiedPhone && phoneVerificationEnforced()) {
+  // It comes before the password change: the first password is the employee ID (D17), so only the
+  // owner of the number on file may replace it.
+  if (!allowUnverifiedPhone && phoneVerificationEnforced()) {
     const phone = normalizeIndonesianPhone(row.phone);
     if (phone && row.phone_verified !== phone)
       return c.json({ message: 'Verifikasi nomor WhatsApp sebelum melanjutkan.', code: 'PHONE_UNVERIFIED' }, 403);
+  }
+  if (row.must_change_password && !allowTemporaryPassword) {
+    return c.json({ message: 'Ubah temporary password sebelum melanjutkan.' }, 403);
   }
   c.set('actor', { id: row.id, role: role.data, department: row.department, employeeId: row.employee_id,
     username: row.username, displayName: row.display_name });

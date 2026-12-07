@@ -22,6 +22,7 @@
     { "idx": 17, "version": "7", "when": 1795392000017, "tag": "0017_initial_site_in", "breakpoints": false },
     { "idx": 18, "version": "7", "when": 1795392000018, "tag": "0018_deactivate_all_linked_accounts", "breakpoints": false },
     { "idx": 19, "version": "7", "when": 1795392000019, "tag": "0019_trf_urgency_reference", "breakpoints": false },
-    { "idx": 20, "version": "7", "when": 1795392000020, "tag": "0020_unlinked_employee_deactivation", "breakpoints": false }
+    { "idx": 20, "version": "7", "when": 1795392000020, "tag": "0020_unlinked_employee_deactivation", "breakpoints": false },
+    { "idx": 21, "version": "7", "when": 1795392000021, "tag": "0021_approver_accounts_follow_employee", "breakpoints": false }
   ]
 }

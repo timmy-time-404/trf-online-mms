@@ -343,6 +343,49 @@ try {
   await check(app.request('/auth/me',{headers:{Cookie:loginCookie}}),401);
   await invoke('HR','/employee-management',{action:'set_active',employeeId:result.employee.id,isActive:true,operationKey:randomUUID(),remarks:'Enable again'});
   assert.ok((await admin`select count(*)::int as total from public.employee_management_audit where employee_id=${result.employee.id}`)[0]!.total>=6);
+  // D17/D20: approver logins <id>.<role> share the employee's lifecycle, OTP and reset; the WhatsApp
+  // number is confirmed before the first password (the employee ID) can be replaced.
+  const approver = (await invoke('HR','/employee-management',{action:'create',...profile,phone:'081234500077',
+    email:'approver@example.invalid',employeeCode:'9090909',operationKey:randomUUID()})).result as typeof result;
+  const [approverUser] = await admin`insert into public.users(username,email,role,department,password_hash,must_change_password,is_active)
+    values ('9090909.hod','approver@example.invalid','HOD','HRMD',${await hash('9090909')},true,true) returning id`;
+  const send = (cookie: string, path: string, body?: unknown) => app.request(path,{ method: body === undefined ? 'GET' : 'POST',
+    headers:{ Origin:origin,'Content-Type':'application/json',Cookie:cookie }, body: body === undefined ? undefined : JSON.stringify(body) });
+  process.env.PHONE_VERIFICATION = 'required';
+  try {
+    const approverLogin = await check(login('9090909.hod','9090909'),200);
+    const approverSession = (await approverLogin.json() as { user: { phoneVerificationRequired: boolean; phoneToVerify?: string } }).user;
+    assert.equal(approverSession.phoneVerificationRequired,true,'approver logins need the OTP too');
+    assert.equal(approverSession.phoneToVerify,'6281****077');
+    const approverCookie = approverLogin.headers.get('Set-Cookie')!.split(';')[0]!;
+    const takeover = await check(send(approverCookie,'/auth/change-password',{currentPassword:'9090909',newPassword:'Takeover123'}),403);
+    assert.equal(((await takeover.json()) as { code?: string }).code,'PHONE_UNVERIFIED');
+    await check(send(approverCookie,'/auth/phone-verification/send',{}),200);
+    const [otp] = await admin`select payload->>'code' as code,recipient_phone from public.notification_outbox
+      where template_key='PHONE_VERIFICATION' order by created_at desc limit 1`;
+    assert.equal(otp?.recipient_phone,'6281234500077');
+    await check(send(approverCookie,'/auth/phone-verification/confirm',{ code: otp!.code }),200);
+    await check(send(approverCookie,'/trfs'),403); // the temporary password still has to be changed
+    await check(send(approverCookie,'/auth/change-password',{currentPassword:'9090909',newPassword:'Approver123'}),200);
+    // The number belongs to the employee, so the travel account needs no second code.
+    const travelLogin = await check(login('9090909','9090909'),200);
+    assert.equal((await travelLogin.json() as { user: { phoneVerificationRequired: boolean } }).user.phoneVerificationRequired,false);
+  } finally {
+    delete process.env.PHONE_VERIFICATION;
+  }
+  await invoke('HR','/employee-management',{action:'reset_password',employeeId:approver.employee.id,operationKey:randomUUID(),remarks:'Reset approver'});
+  const [approverReset] = await admin`select password_hash,must_change_password from public.users where id=${approverUser!.id}`;
+  assert.equal(approverReset?.must_change_password,true);
+  assert.ok(await verify(approverReset!.password_hash,'9090909'),'an HR reset also resets the approver login');
+  const approverCookie2 = (await check(login('9090909.hod','9090909'),200)).headers.get('Set-Cookie')!.split(';')[0]!;
+  await invoke('HR','/employee-management',{action:'set_active',employeeId:approver.employee.id,isActive:false,operationKey:randomUUID(),remarks:'Approver leaves'});
+  assert.equal((await admin`select is_active from public.users where id=${approverUser!.id}`)[0]?.is_active,false);
+  await check(app.request('/auth/me',{headers:{Cookie:approverCookie2}}),401);
+  await check(login('9090909.hod','9090909'),401);
+  // Even if the approver login were left active, the inactive employee blocks it.
+  await admin`update public.users set is_active=true where id=${approverUser!.id}`;
+  await check(login('9090909.hod','9090909'),401);
+  await admin`update public.users set is_active=false where id=${approverUser!.id}`;
   const recallInput = { employeeId:owner!.id, approvedLeaveStart:'2026-11-01', approvedLeaveEnd:'2026-11-14',proposedReturnDate:'2026-11-07',reason:'Operational need' };
   const createRecall = async (role: UserRole='HOD', employeeId=owner!.id) => {
     // Preserve the legacy one-active-recall-per-employee constraint between independent cases.

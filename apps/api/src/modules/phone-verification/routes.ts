@@ -25,7 +25,8 @@ const codeHash = (userId: string, code: string) => createHash('sha256').update(`
 export async function pendingPhone(db: Connection, userId: string) {
   const [row] = await db<{ phone: string | null; phone_verified: string | null }[]>`
     select e.phone,e.phone_verified from public.users u
-    join public.employees e on e.id=coalesce(u.employee_id,(select id from public.employees where user_id=u.id limit 1))
+    join public.employees e on e.id=coalesce(u.employee_id,(select id from public.employees where user_id=u.id limit 1),
+      (select id from public.employees where u.username like employee_code || '.%' limit 1))
     where u.id=${userId}`;
   const phone = normalizeIndonesianPhone(row?.phone);
   return phone && row?.phone_verified !== phone ? phone : null;
@@ -38,7 +39,7 @@ export async function phoneStatus(db: Connection, userId: string) {
 }
 
 export function createPhoneVerificationRoutes(db: Database, origin: string) {
-  const app = protectedRoutes(db, origin, undefined, 4096, false, true);
+  const app = protectedRoutes(db, origin, undefined, 4096, true, true);
 
   app.post('/send', async (c) => {
     const actor = c.get('actor');
@@ -78,7 +79,8 @@ export function createPhoneVerificationRoutes(db: Database, origin: string) {
       if (await pendingPhone(tx, actor.id) !== latest.phone) return c.json({ message: 'Nomor WhatsApp berubah. Minta kode baru.' }, 409);
       await tx`update public.phone_verification_codes set verified_at=now() where id=${latest.id}`;
       await tx`update public.employees set phone_verified=${latest.phone}
-        where id=coalesce(${actor.employeeId}::uuid,(select id from public.employees where user_id=${actor.id} limit 1))`;
+        where id=(select coalesce(u.employee_id,(select id from public.employees where user_id=u.id limit 1),
+          (select id from public.employees where u.username like employee_code || '.%' limit 1)) from public.users u where u.id=${actor.id})`;
       return c.json({ verified: true });
     });
   });
