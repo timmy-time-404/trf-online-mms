@@ -53,7 +53,12 @@ export const createUsersService = (db: Database) => ({
     return repo.dto(user);
   }),
   active: (actor: Actor, id: string, enabled: boolean) => db.begin(async (tx) => {
+    // Employee management locks employees before users; keep that order to avoid a deadlock.
+    const employees = enabled ? await repo.lockLinkedEmployees(tx,id) : [];
     const before = found(await repo.find(tx, id, true));
+    if (employees.some(employee => !employee.is_active)) throw new HTTPException(409, {
+      message: 'Employee masih nonaktif. Aktifkan melalui pengelolaan employee terlebih dahulu.',
+    });
     const user = found(await repo.active(tx, id, enabled));
     await writeAdminAudit(tx, actor, 'USER', id, enabled ? 'ENABLE' : 'DEACTIVATE', before, user);
     return repo.dto(user);

@@ -216,6 +216,7 @@ try {
 } finally {
   if (trfs.length) await admin`delete from public.trfs where id in ${admin(trfs)}`;
   if (users.length) {
+    await admin`delete from public.employee_management_audit where actor_user_id in ${admin(users)}`;
     await admin`delete from public.app_login_attempts where user_id in ${admin(users)}`;
     await admin`delete from public.users where id in ${admin(users)}`;
   }

@@ -5,6 +5,7 @@ import { userRoleSchema, type UserRole } from '@trf/shared';
 import type { openDatabase } from '../db/connection.ts';
 import { normalizeIndonesianPhone } from '../notifications/render.ts';
 import { phoneVerificationEnforced } from '../modules/phone-verification/routes.ts';
+import { employeeAccountActive } from '../modules/users/repository.ts';
 
 export interface Actor {
   id: string; role: UserRole; department: string | null; employeeId: string | null;
@@ -24,7 +25,7 @@ export const requireSession = (db: ReturnType<typeof openDatabase>, { allowTempo
     from public.users u left join public.employees e on e.id=u.employee_id
       left join public.employees linked on linked.user_id=u.id
     where s.user_id=u.id and s.token_hash=${digest} and s.revoked_at is null
-      and s.expires_at>now() and s.created_at>now()-interval '12 hours' and u.is_active=true
+      and s.expires_at>now() and s.created_at>now()-interval '12 hours' and u.is_active=true and ${employeeAccountActive(db)}
     returning u.id,u.role,u.department,coalesce(u.employee_id,linked.id) as employee_id,
       u.username,coalesce(e.employee_name,linked.employee_name,u.username) as display_name,s.expires_at,
       u.must_change_password,coalesce(e.phone,linked.phone) as phone,

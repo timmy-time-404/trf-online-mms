@@ -1,5 +1,11 @@
 # Roster dan saldo OS
 
+## Konsistensi status employee dan akun
+
+Semua jalur penonaktifan employee memakai penghalang TRF aktif dan audit dalam transaksi yang sama, termasuk employee tanpa akun. Hanya `GA_PROCESSED`, `REJECTED`, dan `CANCELLED` yang dianggap terminal. Users tidak boleh mengaktifkan akun yang tertaut ke employee nonaktif; reaktivasi melalui Employee Management hanya mengaktifkan akun primer. Akun legacy dengan status tidak konsisten tidak boleh login atau memakai sesi selama employee masih nonaktif.
+
+Pembuatan draft maupun pengajuan TRF baru mensyaratkan employee aktif. Pemeriksaan dan insert mengunci employee sehingga aman terhadap penonaktifan serentak. TRF historis tetap dapat dibaca sesuai hak akses.
+
 Sumber: `supabase/functions/roster-operations/index.ts` (ada di repo), dengan logika inti di fungsi SQL (RPC) yang **tidak ada di repo**. [kode] + [DB?]
 
 > **OS** adalah tambahan hari cuti (D16). Saldo terbentuk dari *overstay*, *Early Recall*, atau *adjustment* HR, dipakai dengan urutan FIFO, dan kedaluwarsa setelah 3 cycle.

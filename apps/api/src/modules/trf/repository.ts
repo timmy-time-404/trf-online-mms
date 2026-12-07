@@ -56,7 +56,7 @@ export const findByIdempotencyKey = async (sql: Connection, employeeId: string, 
   return row;
 };
 export const findEmployee = async (sql: Connection, id: string) => {
-  const [row] = await sql`select * from public.employees where id=${id}`;
+  const [row] = await sql`select * from public.employees where id=${id} for update`;
   return row;
 };
 export const employeeScope = (sql: Connection, actor: Actor) => actor.role==='EMPLOYEE' ? sql`id=${actor.employeeId}`

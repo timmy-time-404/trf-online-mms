@@ -36,19 +36,10 @@ export function createEmployeesRoutes(db: Database, origin: string) {
   app.delete('/:id', requireRole('HR', 'SUPER_ADMIN'), async (c) => {
     const id = uuid(c.req.param('id'));
     return c.json(await db.begin(async (tx) => {
-      const before = found(await repo.find(tx, id));
-      // An employee with a linked login account must go through the canonical routine: it applies the
-      // active-TRF blockers and deactivates the account and revokes its sessions in the same transaction.
-      // Deactivating only the employee row left the account and its open sessions working (#67).
-      if (await repo.hasLinkedAccount(tx, before)) {
-        await rpc(tx, 'set_employee_management_active', { p_actor_user_id: c.get('actor').id,
-          p_operation_key: `EMPLOYEE_MANAGEMENT:set_active:${crypto.randomUUID()}`, p_employee_id: id, p_is_active: false,
-          p_remarks: 'Dinonaktifkan melalui DELETE /employees' });
-        return { id };
-      }
-      const row = found(await repo.deactivate(tx, id));
-      await writeAdminAudit(tx, c.get('actor'), 'EMPLOYEE', id, 'DEACTIVATE', before, { ...before, is_active: false });
-      return row;
+      await rpc(tx, 'set_employee_management_active', { p_actor_user_id: c.get('actor').id,
+        p_operation_key: `EMPLOYEE_MANAGEMENT:set_active:${crypto.randomUUID()}`, p_employee_id: id, p_is_active: false,
+        p_remarks: 'Dinonaktifkan melalui DELETE /employees' });
+      return { id };
     }));
   });
   return app;
