@@ -51,6 +51,8 @@ export const createWorkflowService = (db: ReturnType<typeof openDatabase>) => ({
     if (!row) throw new HTTPException(404, { message: 'TRF tidak ditemukan.' });
     if (!canSeeTRF(actor, row)) throw new HTTPException(403, { message: 'Akses TRF ditolak.' });
     assertVersion(row.version,expected);
+    if ((kind === 'revise' || kind === 'reject') && await workflow.hasLinkedRecall(tx, id))
+      throw new HTTPException(409, { message: 'TRF Early Recall dikelola melalui Early Recall. GA dapat mengedit atau memproses TRF; pembatalan recall dilakukan PM/SUPER_ADMIN.' });
     if (!REVIEW_STATUSES[actor.role].length) throw new HTTPException(403, { message: 'Peran tidak boleh menjalankan workflow.' });
     const now = new Date();
     const stamp = now.toISOString();

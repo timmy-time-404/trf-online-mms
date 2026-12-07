@@ -70,6 +70,9 @@ export const createTRFService = (db: ReturnType<typeof openDatabase>) => ({
     assertCanEdit(actor, row);
     assertVersion(row.version,expected);
     assertStatus(row.status, ['DRAFT', 'NEEDS_REVISION']);
+    if (await repo.hasLinkedRecall(tx, id)) throw new HTTPException(409, {
+      message: 'TRF Early Recall tidak diajukan ulang terpisah. Minta PM/SUPER_ADMIN membatalkan Early Recall jika perlu memulai ulang.',
+    });
     const patch = parse(trfPatchSchema, body);
     if (patch.employeeId && patch.employeeId !== row.employee_id) throw new HTTPException(403, { message: 'Pemilik TRF tidak boleh diubah.' });
     const current = repo.trfDTO(row);
@@ -106,6 +109,9 @@ export const createTRFService = (db: ReturnType<typeof openDatabase>) => ({
     if (!row) throw new HTTPException(404,{message:'TRF tidak ditemukan.'});
     assertCanEdit(actor,row); assertVersion(row.version,expected);
     if (['GA_PROCESSED','REJECTED','CANCELLED'].includes(row.status)) throw new HTTPException(409,{message:'TRF tidak dapat dibatalkan.'});
+    if (await repo.hasLinkedRecall(tx, id)) throw new HTTPException(409, {
+      message: 'Batalkan melalui Early Recall oleh PM/SUPER_ADMIN agar status recall dan TRF tetap selaras.',
+    });
     const { remarks } = parse(z.object({remarks:z.string().trim().min(1,'Alasan pembatalan wajib diisi.').max(4000)}).strict(),body);
     await tx`update public.trfs set status='CANCELLED' where id=${id} and version=${row.version} and status=${row.status}`;
     await repo.writeHistory(tx,actor,id,row.status,'CANCELLED',remarks);

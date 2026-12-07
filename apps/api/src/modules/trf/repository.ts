@@ -55,6 +55,8 @@ export const findByIdempotencyKey = async (sql: Connection, employeeId: string, 
   const [row] = await sql<{ id: string }[]>`select id from public.trfs where employee_id=${employeeId} and idempotency_key=${key}`;
   return row;
 };
+export const hasLinkedRecall = async (sql: Connection, trfId: string) =>
+  (await sql`select 1 from public.early_recall_requests where linked_trf_id=${trfId} limit 1`).length > 0;
 export const findEmployee = async (sql: Connection, id: string) => {
   const [row] = await sql`select * from public.employees where id=${id} for update`;
   return row;
