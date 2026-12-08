@@ -110,7 +110,8 @@ Keputusan Q6b: karyawan mengonfirmasi nomor WhatsApp-nya dengan kode 6 angka yan
 
 - Aturannya hanya berlaku kalau `PHONE_VERIFICATION=required` di `deploy/.env`. Default-nya `off`, karena di pengembangan dan UAT WhatsApp hanya sampai ke nomor allowlist, sehingga hampir semua akun akan terkunci. Nyalakan saat go-live, bersama `WA_MODE=all`.
 - Kode berlaku 5 menit, maksimal 5 kali salah per kode, kirim ulang paling cepat setelah 60 detik, dan maksimal 5 kode per jam. Database hanya menyimpan hash kode.
-- Akun approver `<employee_id>.<role>` memakai nomor karyawannya; nomor yang sudah diverifikasi lewat satu akun berlaku untuk akun lainnya.
+- Akun approver `<employee_id>.<role>` memakai nomor karyawannya. Selama password-nya masih sementara (Employee ID), **setiap akun** harus memverifikasi kode sendiri sebelum mengganti password, walaupun nomor itu sudah diverifikasi lewat akun lain. Setelah password diganti, nomor yang sudah terverifikasi berlaku untuk semua akun karyawan itu.
+- Reset password oleh HR menerbitkan Employee ID lagi sebagai password, jadi akun yang direset diminta kode baru sebelum mengganti password.
 - Akun tanpa data karyawan (misalnya admin) tidak diminta verifikasi.
 - Akun karyawan yang nomor HP-nya kosong atau tidak valid **tidak bisa mengganti password sementara** (403 `PHONE_MISSING`); halaman `/verify-phone` meminta karyawan menghubungi HR. HR memperbaiki nomor di Employee Management, lalu karyawan login lagi dan memverifikasi nomornya. Akun yang passwordnya sudah diganti tetap bisa dipakai.
 - Kalau Fonnte bermasalah, karyawan yang belum terverifikasi tidak bisa memakai aplikasi. Matikan sementara dengan `PHONE_VERIFICATION=off`, lalu `$FULL up -d api`.

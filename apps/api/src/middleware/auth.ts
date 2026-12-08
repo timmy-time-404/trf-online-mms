@@ -4,7 +4,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { userRoleSchema, type UserRole } from '@trf/shared';
 import type { openDatabase } from '../db/connection.ts';
 import { normalizeIndonesianPhone } from '../notifications/render.ts';
-import { phoneVerificationEnforced } from '../modules/phone-verification/routes.ts';
+import { confirmedSinceTemporaryPassword, needsPhoneCode, phoneVerificationEnforced } from '../modules/phone-verification/routes.ts';
 import { employeeAccountActive } from '../modules/users/repository.ts';
 
 export interface Actor {
@@ -31,7 +31,8 @@ export const requireSession = (db: ReturnType<typeof openDatabase>, { allowTempo
       u.username,coalesce(e.employee_name,linked.employee_name,owner.employee_name,u.username) as display_name,s.expires_at,
       u.must_change_password,coalesce(e.phone,linked.phone,owner.phone) as phone,
       coalesce(e.phone_verified,linked.phone_verified,owner.phone_verified) as phone_verified,
-      coalesce(e.id,linked.id,owner.id) is not null as has_employee`;
+      coalesce(e.id,linked.id,owner.id) is not null as has_employee,
+      ${confirmedSinceTemporaryPassword(db)} as confirmed_since`;
   const role = userRoleSchema.safeParse(row?.role);
   if (!row || !role.success) {
     deleteCookie(c, '__Host-trf-session', { path: '/', secure: true, httpOnly: true, sameSite: 'Lax' });
@@ -42,7 +43,7 @@ export const requireSession = (db: ReturnType<typeof openDatabase>, { allowTempo
   // owner of the number on file may replace it.
   if (!allowUnverifiedPhone && phoneVerificationEnforced()) {
     const phone = normalizeIndonesianPhone(row.phone);
-    if (phone && row.phone_verified !== phone)
+    if (needsPhoneCode(phone, row.phone_verified, row.must_change_password, row.confirmed_since))
       return c.json({ message: 'Verifikasi nomor WhatsApp sebelum melanjutkan.', code: 'PHONE_UNVERIFIED' }, 403);
     // Without a valid number there is nothing to confirm, so the guessable first password stays locked.
     if (!phone && row.must_change_password && row.has_employee)

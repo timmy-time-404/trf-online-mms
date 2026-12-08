@@ -382,9 +382,25 @@ try {
     await check(send(approverCookie,'/auth/phone-verification/confirm',{ code: otp!.code }),200);
     await check(send(approverCookie,'/trfs'),403); // the temporary password still has to be changed
     await check(send(approverCookie,'/auth/change-password',{currentPassword:'9090909',newPassword:'Approver123'}),200);
-    // The number belongs to the employee, so the travel account needs no second code.
+    // A code confirmed through the approver login does not unlock the other login's temporary
+    // password: whoever knows the employee ID could otherwise take it over without the phone.
     const travelLogin = await check(login('9090909','9090909'),200);
-    assert.equal((await travelLogin.json() as { user: { phoneVerificationRequired: boolean } }).user.phoneVerificationRequired,false);
+    assert.equal((await travelLogin.json() as { user: { phoneVerificationRequired: boolean } }).user.phoneVerificationRequired,true);
+    const travelCookie = travelLogin.headers.get('Set-Cookie')!.split(';')[0]!;
+    const travelTakeover = await check(send(travelCookie,'/auth/change-password',{currentPassword:'9090909',newPassword:'Takeover123'}),403);
+    assert.equal(((await travelTakeover.json()) as { code?: string }).code,'PHONE_UNVERIFIED');
+    await check(send(travelCookie,'/auth/phone-verification/send',{}),200);
+    const [travelOtp] = await admin`select payload->>'code' as code from public.notification_outbox
+      where template_key='PHONE_VERIFICATION' order by created_at desc limit 1`;
+    await check(send(travelCookie,'/auth/phone-verification/confirm',{ code: travelOtp!.code }),200);
+    await check(send(travelCookie,'/auth/change-password',{currentPassword:'9090909',newPassword:'Traveller123'}),200);
+    // Once the password is the owner's own, the confirmed number is enough for every login.
+    const changedLogin = await check(login('9090909.hod','Approver123'),200);
+    assert.equal((await changedLogin.json() as { user: { phoneVerificationRequired: boolean } }).user.phoneVerificationRequired,false);
+    // An HR reset issues the employee ID again, so the next temporary password needs a new code.
+    await invoke('HR','/employee-management',{action:'reset_password',employeeId:approver.employee.id,operationKey:randomUUID(),remarks:'Reset before OTP'});
+    const afterReset = await check(login('9090909.hod','9090909'),200);
+    assert.equal((await afterReset.json() as { user: { phoneVerificationRequired: boolean } }).user.phoneVerificationRequired,true);
   } finally {
     delete process.env.PHONE_VERIFICATION;
   }

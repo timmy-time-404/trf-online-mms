@@ -18,28 +18,48 @@ const MAX_PER_HOUR = 5;
 const mask = (phone: string) => `${phone.slice(0, 4)}****${phone.slice(-3)}`;
 const codeHash = (userId: string, code: string) => createHash('sha256').update(`${userId}:${code}`).digest();
 
+/**
+ * The number last confirmed by this login since its temporary password was issued. Selected
+ * as a column, so the session middleware reads it in the same query.
+ */
+export const confirmedSinceTemporaryPassword = (db: Connection) => db`(select v.phone from public.phone_verification_codes v
+  where v.user_id=u.id and v.verified_at>=coalesce(u.temporary_password_set_at,'-infinity'::timestamptz)
+  order by v.verified_at desc limit 1)`;
+/**
+ * Whether this login must confirm the number. A temporary password is the guessable employee
+ * ID (D17), and one employee may have several logins (D20), so a number confirmed through
+ * another login does not let this one replace its temporary password.
+ */
+export const needsPhoneCode = (phone: string | null, verified: string | null, mustChange: boolean, confirmedSince: string | null) =>
+  !!phone && (verified !== phone || (mustChange && confirmedSince !== phone));
+
 /** The WhatsApp number of the employee behind this login (D20: `<id>.<role>` belongs to employee `<id>`). */
 async function phoneOnFile(db: Connection, userId: string) {
-  const [row] = await db<{ phone: string | null; phone_verified: string | null; must_change_password: boolean }[]>`
-    select e.phone,e.phone_verified,u.must_change_password from public.users u
+  const [row] = await db<{ phone: string | null; phone_verified: string | null; must_change_password: boolean;
+    confirmed_since: string | null }[]>`
+    select e.phone,e.phone_verified,u.must_change_password,${confirmedSinceTemporaryPassword(db)} as confirmed_since
+    from public.users u
     join public.employees e on e.id=coalesce(u.employee_id,(select id from public.employees where user_id=u.id limit 1),
       (select id from public.employees where u.username like employee_code || '.%' limit 1))
     where u.id=${userId}`;
-  return row && { phone: normalizeIndonesianPhone(row.phone), verified: row.phone_verified, mustChange: row.must_change_password };
+  if (!row) return undefined;
+  const phone = normalizeIndonesianPhone(row.phone);
+  return { phone, mustChange: row.must_change_password,
+    needsCode: needsPhoneCode(phone, row.phone_verified, row.must_change_password, row.confirmed_since) };
 }
 /**
  * The number to verify, or null when nothing is needed: no linked employee, no valid
- * number to send to, or this exact number was already confirmed.
+ * number to send to, or this login already confirmed this exact number.
  */
 export async function pendingPhone(db: Connection, userId: string) {
   const found = await phoneOnFile(db, userId);
-  return found?.phone && found.verified !== found.phone ? found.phone : null;
+  return found?.needsCode ? found.phone : null;
 }
 /** Extra fields for the session user, so the UI can route to the verification page. */
 export async function phoneStatus(db: Connection, userId: string) {
   if (!phoneVerificationEnforced()) return { phoneVerificationRequired: false };
   const found = await phoneOnFile(db, userId);
-  if (found?.phone && found.verified !== found.phone) return { phoneVerificationRequired: true, phoneToVerify: mask(found.phone) };
+  if (found?.needsCode && found.phone) return { phoneVerificationRequired: true, phoneToVerify: mask(found.phone) };
   // The first password is the employee ID (D17): without a number to confirm it with, only HR can unlock the login.
   if (found && !found.phone && found.mustChange) return { phoneVerificationRequired: true, phoneMissing: true };
   return { phoneVerificationRequired: false };
