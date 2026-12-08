@@ -64,6 +64,12 @@ const VerifyPhonePage: React.FC = () => {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {currentUser?.phoneMissing ? (
+            <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+              Nomor WhatsApp Anda belum tercatat atau tidak valid, jadi password sementara belum bisa diganti.
+              Hubungi HR untuk memperbaiki nomor, lalu login lagi.
+            </p>
+          ) : (<>
           <Button className="w-full" variant={sentTo ? 'outline' : 'default'} onClick={() => void send()} disabled={busy || wait > 0}>
             {wait > 0 ? `Kirim ulang dalam ${wait} detik` : sentTo ? 'Kirim ulang kode' : 'Kirim kode ke WhatsApp'}
           </Button>
@@ -73,6 +79,7 @@ const VerifyPhonePage: React.FC = () => {
               onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} />
             <Button type="submit" className="w-full" disabled={busy || code.length !== 6}>Verifikasi</Button>
           </form>
+          </>)}
         </CardContent>
       </Card>
     </div>

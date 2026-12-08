@@ -79,8 +79,8 @@ Database yang sekarang dipakai untuk UAT akan menjadi database production, tetap
    ```
    Login sebagai `superadmin`, ganti password, lalu hapus file tersebut: `sudo rm deploy/secrets/superadmin-credentials.json`.
 3. Rotasi secret yang pernah dipakai saat pengembangan: `document_signing_key`, password runtime (`runtime_password` + `provision-runtime`), dan token Fonnte. Lalu `$FULL up -d`.
-4. Import karyawan dan akun dari daftar HR (bagian Import data karyawan). Lalu HR/GA melengkapi lokasi site, hotel, dan site + D1 tiap karyawan. Password awal adalah Employee ID (D17), wajib diganti saat login pertama, dan kedaluwarsa setelah 7 hari kalau belum dipakai.
-5. Di `deploy/.env`, set `WA_MODE=all` dan `PHONE_VERIFICATION=required` (Q6, lihat bagian Verifikasi nomor WhatsApp), lalu `$FULL up -d api`.
+4. Di `deploy/.env`, set `WA_MODE=all` dan `PHONE_VERIFICATION=required` (Q6, lihat bagian Verifikasi nomor WhatsApp), lalu `$FULL up -d api`. **Wajib sebelum import:** password awal adalah Employee ID, jadi tanpa verifikasi nomor siapa pun yang tahu ID seseorang bisa memakai akunnya.
+5. Import karyawan dan akun dari daftar HR (bagian Import data karyawan). Lalu HR/GA melengkapi lokasi site, hotel, dan site + D1 tiap karyawan. Password awal adalah Employee ID (D17), diganti setelah nomor WhatsApp terverifikasi, dan kedaluwarsa setelah 7 hari kalau belum dipakai.
 6. Nyalakan backup: `sudo systemctl enable --now trf-backup.timer`. Jalankan backup pertama dan uji restore (`trf-restore-test`). Hapus snapshot dummy lama dari restic bila tidak diperlukan.
 7. Pasang heartbeat backup (`HEARTBEAT_URL`), lalu arahkan UptimeRobot ke `/api/health/ready`.
 
@@ -88,7 +88,7 @@ Database yang sekarang dipakai untuk UAT akan menjadi database production, tetap
 
 HR mengisi template (satu baris per karyawan, kolom `app_role` untuk approver), lalu menyimpannya sebagai CSV UTF-8. Tanggal `first_join_date` harus `YYYY-MM-DD`. Aturannya ada di [decisions-2026-12-07.md](spec/decisions-2026-12-07.md).
 
-Import menambahkan department yang belum ada ke master data. Per karyawan, import membuat data employee, akun EMPLOYEE (username dan password awal = Employee ID), dan roster sesuai grade (D18). Kalau `app_role` bukan EMPLOYEE, ditambah akun `<employee_id>.<role>` dengan email yang sama (D20). Cycle belum dibuat: HR mengisi site dan D1 lewat Employee Management > Edit.
+Import menambahkan department yang belum ada ke master data. Per karyawan, import membuat data employee, akun EMPLOYEE (username dan password awal = Employee ID), dan roster sesuai grade (D18). Kalau `app_role` bukan EMPLOYEE, ditambah akun `<employee_id>.<role>` dengan email yang sama (D20). Akun itu mengikuti karyawannya: verifikasi WhatsApp ke nomor karyawan, ikut nonaktif saat karyawan dinonaktifkan, dan ikut direset saat HR mereset password karyawan. Cycle belum dibuat: HR mengisi site dan D1 lewat Employee Management > Edit.
 
 ```bash
 sudo install -m 600 employees.csv deploy/secrets/employees.csv
@@ -106,11 +106,14 @@ sudo rm deploy/secrets/employees.csv
 
 ## Verifikasi nomor WhatsApp
 
-Keputusan Q6b: karyawan mengonfirmasi nomor WhatsApp-nya dengan kode 6 angka yang dikirim lewat WhatsApp, **saat login pertama** (setelah ganti password) dan **setiap kali nomor HP-nya diubah**. Selama belum terverifikasi, semua endpoint selain verifikasi menjawab 403 `PHONE_UNVERIFIED`, dan aplikasi mengarahkan karyawan ke `/verify-phone`.
+Keputusan Q6b: karyawan mengonfirmasi nomor WhatsApp-nya dengan kode 6 angka yang dikirim lewat WhatsApp, **saat login pertama** (sebelum ganti password, karena password awal adalah Employee ID) dan **setiap kali nomor HP-nya diubah**. Selama belum terverifikasi, semua endpoint selain verifikasi menjawab 403 `PHONE_UNVERIFIED`, dan aplikasi mengarahkan karyawan ke `/verify-phone`.
 
 - Aturannya hanya berlaku kalau `PHONE_VERIFICATION=required` di `deploy/.env`. Default-nya `off`, karena di pengembangan dan UAT WhatsApp hanya sampai ke nomor allowlist, sehingga hampir semua akun akan terkunci. Nyalakan saat go-live, bersama `WA_MODE=all`.
 - Kode berlaku 5 menit, maksimal 5 kali salah per kode, kirim ulang paling cepat setelah 60 detik, dan maksimal 5 kode per jam. Database hanya menyimpan hash kode.
-- Akun tanpa data karyawan (misalnya admin) atau tanpa nomor HP yang valid tidak diminta verifikasi.
+- Akun approver `<employee_id>.<role>` memakai nomor karyawannya. Selama password-nya masih sementara (Employee ID), **setiap akun** harus memverifikasi kode sendiri sebelum mengganti password, walaupun nomor itu sudah diverifikasi lewat akun lain. Setelah password diganti, nomor yang sudah terverifikasi berlaku untuk semua akun karyawan itu.
+- Reset password oleh HR menerbitkan Employee ID lagi sebagai password, jadi akun yang direset diminta kode baru sebelum mengganti password.
+- Akun tanpa data karyawan (misalnya admin) tidak diminta verifikasi.
+- Akun karyawan yang nomor HP-nya kosong atau tidak valid **tidak bisa mengganti password sementara** (403 `PHONE_MISSING`); halaman `/verify-phone` meminta karyawan menghubungi HR. HR memperbaiki nomor di Employee Management, lalu karyawan login lagi dan memverifikasi nomornya. Akun yang passwordnya sudah diganti tetap bisa dipakai.
 - Kalau Fonnte bermasalah, karyawan yang belum terverifikasi tidak bisa memakai aplikasi. Matikan sementara dengan `PHONE_VERIFICATION=off`, lalu `$FULL up -d api`.
 
 ## Menjalankan fondasi privat

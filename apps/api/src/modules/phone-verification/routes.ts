@@ -19,26 +19,54 @@ const mask = (phone: string) => `${phone.slice(0, 4)}****${phone.slice(-3)}`;
 const codeHash = (userId: string, code: string) => createHash('sha256').update(`${userId}:${code}`).digest();
 
 /**
- * The number to verify, or null when nothing is needed: verification off, no linked
- * employee, no valid number to send to, or this exact number was already confirmed.
+ * The number last confirmed by this login since its temporary password was issued. Selected
+ * as a column, so the session middleware reads it in the same query.
+ */
+export const confirmedSinceTemporaryPassword = (db: Connection) => db`(select v.phone from public.phone_verification_codes v
+  where v.user_id=u.id and v.verified_at>=coalesce(u.temporary_password_set_at,'-infinity'::timestamptz)
+  order by v.verified_at desc limit 1)`;
+/**
+ * Whether this login must confirm the number. A temporary password is the guessable employee
+ * ID (D17), and one employee may have several logins (D20), so a number confirmed through
+ * another login does not let this one replace its temporary password.
+ */
+export const needsPhoneCode = (phone: string | null, verified: string | null, mustChange: boolean, confirmedSince: string | null) =>
+  !!phone && (verified !== phone || (mustChange && confirmedSince !== phone));
+
+/** The WhatsApp number of the employee behind this login (D20: `<id>.<role>` belongs to employee `<id>`). */
+async function phoneOnFile(db: Connection, userId: string) {
+  const [row] = await db<{ phone: string | null; phone_verified: string | null; must_change_password: boolean;
+    confirmed_since: string | null }[]>`
+    select e.phone,e.phone_verified,u.must_change_password,${confirmedSinceTemporaryPassword(db)} as confirmed_since
+    from public.users u
+    join public.employees e on e.id=coalesce(u.employee_id,(select id from public.employees where user_id=u.id limit 1),
+      (select id from public.employees where u.username like employee_code || '.%' limit 1))
+    where u.id=${userId}`;
+  if (!row) return undefined;
+  const phone = normalizeIndonesianPhone(row.phone);
+  return { phone, mustChange: row.must_change_password,
+    needsCode: needsPhoneCode(phone, row.phone_verified, row.must_change_password, row.confirmed_since) };
+}
+/**
+ * The number to verify, or null when nothing is needed: no linked employee, no valid
+ * number to send to, or this login already confirmed this exact number.
  */
 export async function pendingPhone(db: Connection, userId: string) {
-  const [row] = await db<{ phone: string | null; phone_verified: string | null }[]>`
-    select e.phone,e.phone_verified from public.users u
-    join public.employees e on e.id=coalesce(u.employee_id,(select id from public.employees where user_id=u.id limit 1))
-    where u.id=${userId}`;
-  const phone = normalizeIndonesianPhone(row?.phone);
-  return phone && row?.phone_verified !== phone ? phone : null;
+  const found = await phoneOnFile(db, userId);
+  return found?.needsCode ? found.phone : null;
 }
 /** Extra fields for the session user, so the UI can route to the verification page. */
 export async function phoneStatus(db: Connection, userId: string) {
   if (!phoneVerificationEnforced()) return { phoneVerificationRequired: false };
-  const phone = await pendingPhone(db, userId);
-  return phone ? { phoneVerificationRequired: true, phoneToVerify: mask(phone) } : { phoneVerificationRequired: false };
+  const found = await phoneOnFile(db, userId);
+  if (found?.needsCode && found.phone) return { phoneVerificationRequired: true, phoneToVerify: mask(found.phone) };
+  // The first password is the employee ID (D17): without a number to confirm it with, only HR can unlock the login.
+  if (found && !found.phone && found.mustChange) return { phoneVerificationRequired: true, phoneMissing: true };
+  return { phoneVerificationRequired: false };
 }
 
 export function createPhoneVerificationRoutes(db: Database, origin: string) {
-  const app = protectedRoutes(db, origin, undefined, 4096, false, true);
+  const app = protectedRoutes(db, origin, undefined, 4096, true, true);
 
   app.post('/send', async (c) => {
     const actor = c.get('actor');
@@ -78,7 +106,8 @@ export function createPhoneVerificationRoutes(db: Database, origin: string) {
       if (await pendingPhone(tx, actor.id) !== latest.phone) return c.json({ message: 'Nomor WhatsApp berubah. Minta kode baru.' }, 409);
       await tx`update public.phone_verification_codes set verified_at=now() where id=${latest.id}`;
       await tx`update public.employees set phone_verified=${latest.phone}
-        where id=coalesce(${actor.employeeId}::uuid,(select id from public.employees where user_id=${actor.id} limit 1))`;
+        where id=(select coalesce(u.employee_id,(select id from public.employees where user_id=u.id limit 1),
+          (select id from public.employees where u.username like employee_code || '.%' limit 1)) from public.users u where u.id=${actor.id})`;
       return c.json({ verified: true });
     });
   });

@@ -108,6 +108,15 @@ const ProtectedRoute: React.FC<
     );
   }
 
+  // Q6b: the WhatsApp number on file is confirmed first, before the temporary password
+  // (the employee ID, D17) can be replaced, so knowing someone's ID is not enough.
+  if (
+    currentUser.phoneVerificationRequired &&
+    location.pathname !== '/verify-phone'
+  ) {
+    return <Navigate to="/verify-phone" replace />;
+  }
+
   /*
    * User dengan temporary password hanya boleh
    * mengakses halaman Change Password.
@@ -125,14 +134,6 @@ const ProtectedRoute: React.FC<
     );
   }
 
-  // Q6b: after the password, the WhatsApp number must be confirmed before anything else.
-  if (
-    !currentUser.mustChangePassword &&
-    currentUser.phoneVerificationRequired &&
-    location.pathname !== '/verify-phone'
-  ) {
-    return <Navigate to="/verify-phone" replace />;
-  }
   if (
     !currentUser.phoneVerificationRequired &&
     location.pathname === '/verify-phone'
