@@ -130,7 +130,10 @@ const TRFDetailContent: React.FC = () => {
         </Card>
       )}
 
-      {currentUser?.employeeId===trf.employeeId && !['GA_PROCESSED','REJECTED','CANCELLED'].includes(trf.status) &&
+      {currentUser?.employeeId===trf.employeeId && trf.travelPurpose==='EARLY_RECALL' &&
+        !['GA_PROCESSED','REJECTED','CANCELLED'].includes(trf.status) &&
+        <p className="text-sm text-gray-600">TRF ini dikelola melalui Early Recall. Untuk pembatalan, hubungi PM atau SUPER_ADMIN.</p>}
+      {currentUser?.employeeId===trf.employeeId && trf.travelPurpose!=='EARLY_RECALL' && !['GA_PROCESSED','REJECTED','CANCELLED'].includes(trf.status) &&
         <Button variant="destructive" onClick={()=>setCancelOpen(true)}>Batalkan TRF</Button>}
       {cancelOpen && <div className="rounded-xl border p-4 space-y-3">
         <label htmlFor="cancel-reason">Alasan pembatalan</label>

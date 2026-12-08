@@ -65,6 +65,11 @@ stateDiagram-v2
 
 ## Aturan `getNextStatus`
 
+### TRF yang dibuat oleh Early Recall
+
+TRF dengan tujuan sistem `EARLY_RECALL` dan relasi `linked_trf_id` mengikuti status Early Recall. GA dapat mengedit rincian TRF dan memproses tiket/voucher, lalu mencatat `travel_booked` pada recall setelah TRF `GA_PROCESSED`. Aksi revise/reject pada TRF terkait ditolak agar recall tidak tetap aktif dengan TRF yang tidak dapat dilanjutkan. Pemilik tidak dapat mengirim ulang atau membatalkan TRF terkait secara terpisah; pembatalan dilakukan PM atau SUPER_ADMIN pada Early Recall. Pembatalan recall menutup TRF yang belum `GA_PROCESSED` dalam satu transaksi. Untuk data lama yang terlanjur `NEEDS_REVISION` atau `CANCELLED` sementara recall masih aktif, PM/SUPER_ADMIN membatalkan recall melalui alur tersebut sebelum membuat recall baru. Kebijakan ini membatasi pembatalan TRF oleh pemilik (D9) khusus untuk TRF yang dibuat sistem; tombol pembatalan pada detail TRF tidak ditampilkan pada kasus itu.
+
+
 Fungsi murni ini menentukan status berikutnya, dan melempar error kalau kombinasinya tidak sah.
 
 - **APPROVE/VERIFY**: hanya lima pasangan yang sah: `ADMIN_DEPT+VERIFY+SUBMITTED`, `HOD+APPROVE+PENDING_APPROVAL`, `HR+APPROVE+HOD_APPROVED`, `PM+APPROVE+HR_APPROVED`, `GA+APPROVE+PM_APPROVED`. `SUPER_ADMIN` **tidak bisa** approve, meskipun boleh membuka halamannya.

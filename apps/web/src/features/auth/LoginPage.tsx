@@ -71,6 +71,11 @@ const LoginPage: React.FC = () => {
 
       login(result.user);
 
+      if (result.user.phoneVerificationRequired) {
+        navigate('/verify-phone', { replace: true });
+        return;
+      }
+
       if (
         result.user.mustChangePassword
       ) {

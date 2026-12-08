@@ -76,7 +76,7 @@ export const createAuthRoutes = (db: Database, origin: string) => {
           const [current] = await tx<Account[]>`select * from public.users where id=${user.id} for update`;
           if (current?.is_active !== true || current.password_hash !== user.password_hash
             || employees.some(employee => !employee.is_active)) return { denied: true } as const;
-          // Q3b: a temporary password (birth date) unused for 7 days no longer works; HR resets it.
+          // Q3b/D17: a temporary password (the employee ID) unused for 7 days no longer works; HR resets it.
           const issued = current.temporary_password_set_at;
           if (current.must_change_password && issued && Date.now() - new Date(issued).getTime() > TEMPORARY_PASSWORD_DAYS * 86_400_000) {
             await tx`update public.app_login_attempts set failure_reason='TEMPORARY_PASSWORD_EXPIRED', user_id=${user.id}

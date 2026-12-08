@@ -98,16 +98,17 @@ try {
   const onboard = await invoke('HR','/employee-management',{action:'create',...profile,employeeCode:'1234567',operationKey});
   const credentials = onboard.credentials as { username: string; temporaryPassword: string; shownOnce: boolean };
   assert.equal(credentials.shownOnce,true);
-  // Q3b: the first password is the birth date as DDMMYYYY, and the birth date is stored.
-  assert.equal(credentials.temporaryPassword,'17081995');
+  // 2026-12-07: the first password is the employee ID; the birth date is optional and only stored.
+  assert.equal(credentials.temporaryPassword,'1234567');
   const withoutBirthDate: Partial<typeof profile> = { ...profile }; delete withoutBirthDate.birthDate;
-  await invoke('HR','/employee-management',{action:'create',...withoutBirthDate,email:'no-birth@example.invalid',employeeCode:'1111111',operationKey:randomUUID()},400);
+  const noBirth = await invoke('HR','/employee-management',{action:'create',...withoutBirthDate,email:'no-birth@example.invalid',employeeCode:'1111111',operationKey:randomUUID()});
+  assert.equal((noBirth.credentials as typeof credentials).temporaryPassword,'1111111');
   const result = onboard.result as { employee: { id: string }; user: { id: string }; site_cycle: { id: string } };
   // #98: Users cannot bypass employee deactivation; canonical reactivation is required.
   const disabled = (await invoke('HR','/employee-management',{action:'create',...profile,
     employeeCode:'8888888',operationKey:randomUUID()})).result as typeof result;
   const disabledLogin = () => app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},
-    body:JSON.stringify({username:'8888888',password:'17081995'})});
+    body:JSON.stringify({username:'8888888',password:'8888888'})});
   const secondaryId='00000000-0000-4000-8000-000000000098';
   await admin`insert into public.users(id,username,email,role,employee_id,password_hash,is_active,must_change_password)
     select ${secondaryId},'legacy-secondary','secondary@example.invalid','EMPLOYEE',employee_id,password_hash,true,false
@@ -204,7 +205,7 @@ try {
   // #67: DELETE /employees/:id must deactivate the linked account and revoke its open sessions.
   const legacy = await invoke('HR','/employee-management',{action:'create',...profile,email:'legacy-delete@example.invalid',employeeCode:'3333333',operationKey:randomUUID()});
   const legacyIds = legacy.result as typeof result;
-  const legacyLogin = await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({username:'3333333',password:'17081995'})}),200);
+  const legacyLogin = await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({username:'3333333',password:'3333333'})}),200);
   const legacyCookie = legacyLogin.headers.get('Set-Cookie')!.split(';')[0]!;
   await check(app.request('/auth/me',{headers:{Cookie:legacyCookie}}),200);
   const deleteEmployee = (role: UserRole, id: string) => app.request('/employees/'+id,{method:'DELETE',headers:{Origin:origin,Cookie:cookies.get(role)!}});
@@ -216,7 +217,7 @@ try {
   assert.deepEqual({...afterDelete},{employee_active:false,user_active:false,open_sessions:0});
   await check(app.request('/auth/me',{headers:{Cookie:legacyCookie}}),401);
   await check(app.request('/trfs',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','If-Match':'"0"',Cookie:legacyCookie},body:JSON.stringify({draft:true})}),401);
-  await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({username:'3333333',password:'17081995'})}),401);
+  await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({username:'3333333',password:'3333333'})}),401);
   assert.equal((await admin`select count(*)::int as n from public.employee_management_audit where employee_id=${legacyIds.employee.id} and action='SET_ACTIVE'`)[0]?.n,1);
   // #66: onboarding -> initial Site In -> Site Out -> Leave Start -> Return, all through the API.
   const first = (await invoke('HR','/employee-management',{action:'create',...profile,email:'initial-site-in@example.invalid',employeeCode:'5555555',operationKey:randomUUID()})).result as typeof result;
@@ -263,7 +264,7 @@ try {
     const mapped = (await invoke('HR','/employee-management',{action:'create',...profile,
       employeeCode,email:`${mapping}@example.invalid`,operationKey:randomUUID()})).result as typeof result;
     const login = await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},
-      body:JSON.stringify({username:employeeCode,password:'17081995'})}),200);
+      body:JSON.stringify({username:employeeCode,password:employeeCode})}),200);
     const mappedCookies = [login.headers.get('Set-Cookie')!.split(';')[0]!];
     // Existing mappings from before role-prerequisite validation must also be revoked.
     if (mapping === 'promoted') {
@@ -274,7 +275,7 @@ try {
         select ${secondaryUsername},'secondary@example.invalid','EMPLOYEE',employee_id,password_hash,true,false
         from public.users where id=${mapped.user.id}`;
       const secondaryLogin = await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},
-        body:JSON.stringify({username:secondaryUsername,password:'17081995'})}),200);
+        body:JSON.stringify({username:secondaryUsername,password:employeeCode})}),200);
       mappedCookies.push(secondaryLogin.headers.get('Set-Cookie')!.split(';')[0]!);
     }
     for (const cookie of mappedCookies) await check(app.request('/auth/me',{headers:{Cookie:cookie}}),200);
@@ -294,7 +295,7 @@ try {
   const reset2 = await invoke('SUPER_ADMIN','/employee-management',{...resetBody,operationKey:randomUUID()});
   const firstPassword = (reset.credentials as typeof credentials).temporaryPassword;
   const nextPassword = (reset2.credentials as typeof credentials).temporaryPassword;
-  assert.equal(firstPassword,'17081995'); assert.equal(nextPassword,'17081995');
+  assert.equal(firstPassword,'1234567'); assert.equal(nextPassword,'1234567');
   assert.ok(await verify((await admin`select password_hash from public.users where id=${result.user.id}`)[0]!.password_hash,nextPassword));
   const login = (username: string, secret: string) => app.request('/auth/login',{ method:'POST',headers:{ Origin:origin,'Content-Type':'application/json' },body:JSON.stringify({username,password:secret}) });
   const loggedIn = await check(login('1234567',nextPassword),200);
@@ -342,6 +343,80 @@ try {
   await check(app.request('/auth/me',{headers:{Cookie:loginCookie}}),401);
   await invoke('HR','/employee-management',{action:'set_active',employeeId:result.employee.id,isActive:true,operationKey:randomUUID(),remarks:'Enable again'});
   assert.ok((await admin`select count(*)::int as total from public.employee_management_audit where employee_id=${result.employee.id}`)[0]!.total>=6);
+  // D17/D20: approver logins <id>.<role> share the employee's lifecycle, OTP and reset; the WhatsApp
+  // number is confirmed before the first password (the employee ID) can be replaced.
+  const approver = (await invoke('HR','/employee-management',{action:'create',...profile,phone:'081234500077',
+    email:'approver@example.invalid',employeeCode:'9090909',operationKey:randomUUID()})).result as typeof result;
+  const [approverUser] = await admin`insert into public.users(username,email,role,department,password_hash,must_change_password,is_active)
+    values ('9090909.hod','approver@example.invalid','HOD','HRMD',${await hash('9090909')},true,true) returning id`;
+  const send = (cookie: string, path: string, body?: unknown) => app.request(path,{ method: body === undefined ? 'GET' : 'POST',
+    headers:{ Origin:origin,'Content-Type':'application/json',Cookie:cookie }, body: body === undefined ? undefined : JSON.stringify(body) });
+  process.env.PHONE_VERIFICATION = 'required';
+  try {
+    // A blank or invalid number, also when set through the older employee endpoint, cannot skip the OTP.
+    const setPhone = (phone: string) => check(app.request('/employees/'+approver.employee.id,{method:'PUT',
+      headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookies.get('HR')!},body:JSON.stringify({phone})}),200);
+    for (const phone of ['','12']) {
+      await setPhone(phone);
+      for (const username of ['9090909','9090909.hod']) {
+        const missing = await check(login(username,'9090909'),200);
+        const user = (await missing.json() as { user: { phoneVerificationRequired: boolean; phoneMissing?: boolean } }).user;
+        assert.deepEqual([user.phoneVerificationRequired,user.phoneMissing],[true,true],`${username} with phone "${phone}"`);
+        const blocked = await check(send(missing.headers.get('Set-Cookie')!.split(';')[0]!,'/auth/change-password',
+          {currentPassword:'9090909',newPassword:'Takeover123'}),403);
+        assert.equal(((await blocked.json()) as { code?: string }).code,'PHONE_MISSING');
+      }
+    }
+    await setPhone('081234500077');
+    const approverLogin = await check(login('9090909.hod','9090909'),200);
+    const approverSession = (await approverLogin.json() as { user: { phoneVerificationRequired: boolean; phoneToVerify?: string } }).user;
+    assert.equal(approverSession.phoneVerificationRequired,true,'approver logins need the OTP too');
+    assert.equal(approverSession.phoneToVerify,'6281****077');
+    const approverCookie = approverLogin.headers.get('Set-Cookie')!.split(';')[0]!;
+    const takeover = await check(send(approverCookie,'/auth/change-password',{currentPassword:'9090909',newPassword:'Takeover123'}),403);
+    assert.equal(((await takeover.json()) as { code?: string }).code,'PHONE_UNVERIFIED');
+    await check(send(approverCookie,'/auth/phone-verification/send',{}),200);
+    const [otp] = await admin`select payload->>'code' as code,recipient_phone from public.notification_outbox
+      where template_key='PHONE_VERIFICATION' order by created_at desc limit 1`;
+    assert.equal(otp?.recipient_phone,'6281234500077');
+    await check(send(approverCookie,'/auth/phone-verification/confirm',{ code: otp!.code }),200);
+    await check(send(approverCookie,'/trfs'),403); // the temporary password still has to be changed
+    await check(send(approverCookie,'/auth/change-password',{currentPassword:'9090909',newPassword:'Approver123'}),200);
+    // A code confirmed through the approver login does not unlock the other login's temporary
+    // password: whoever knows the employee ID could otherwise take it over without the phone.
+    const travelLogin = await check(login('9090909','9090909'),200);
+    assert.equal((await travelLogin.json() as { user: { phoneVerificationRequired: boolean } }).user.phoneVerificationRequired,true);
+    const travelCookie = travelLogin.headers.get('Set-Cookie')!.split(';')[0]!;
+    const travelTakeover = await check(send(travelCookie,'/auth/change-password',{currentPassword:'9090909',newPassword:'Takeover123'}),403);
+    assert.equal(((await travelTakeover.json()) as { code?: string }).code,'PHONE_UNVERIFIED');
+    await check(send(travelCookie,'/auth/phone-verification/send',{}),200);
+    const [travelOtp] = await admin`select payload->>'code' as code from public.notification_outbox
+      where template_key='PHONE_VERIFICATION' order by created_at desc limit 1`;
+    await check(send(travelCookie,'/auth/phone-verification/confirm',{ code: travelOtp!.code }),200);
+    await check(send(travelCookie,'/auth/change-password',{currentPassword:'9090909',newPassword:'Traveller123'}),200);
+    // Once the password is the owner's own, the confirmed number is enough for every login.
+    const changedLogin = await check(login('9090909.hod','Approver123'),200);
+    assert.equal((await changedLogin.json() as { user: { phoneVerificationRequired: boolean } }).user.phoneVerificationRequired,false);
+    // An HR reset issues the employee ID again, so the next temporary password needs a new code.
+    await invoke('HR','/employee-management',{action:'reset_password',employeeId:approver.employee.id,operationKey:randomUUID(),remarks:'Reset before OTP'});
+    const afterReset = await check(login('9090909.hod','9090909'),200);
+    assert.equal((await afterReset.json() as { user: { phoneVerificationRequired: boolean } }).user.phoneVerificationRequired,true);
+  } finally {
+    delete process.env.PHONE_VERIFICATION;
+  }
+  await invoke('HR','/employee-management',{action:'reset_password',employeeId:approver.employee.id,operationKey:randomUUID(),remarks:'Reset approver'});
+  const [approverReset] = await admin`select password_hash,must_change_password from public.users where id=${approverUser!.id}`;
+  assert.equal(approverReset?.must_change_password,true);
+  assert.ok(await verify(approverReset!.password_hash,'9090909'),'an HR reset also resets the approver login');
+  const approverCookie2 = (await check(login('9090909.hod','9090909'),200)).headers.get('Set-Cookie')!.split(';')[0]!;
+  await invoke('HR','/employee-management',{action:'set_active',employeeId:approver.employee.id,isActive:false,operationKey:randomUUID(),remarks:'Approver leaves'});
+  assert.equal((await admin`select is_active from public.users where id=${approverUser!.id}`)[0]?.is_active,false);
+  await check(app.request('/auth/me',{headers:{Cookie:approverCookie2}}),401);
+  await check(login('9090909.hod','9090909'),401);
+  // Even if the approver login were left active, the inactive employee blocks it.
+  await admin`update public.users set is_active=true where id=${approverUser!.id}`;
+  await check(login('9090909.hod','9090909'),401);
+  await admin`update public.users set is_active=false where id=${approverUser!.id}`;
   const recallInput = { employeeId:owner!.id, approvedLeaveStart:'2026-11-01', approvedLeaveEnd:'2026-11-14',proposedReturnDate:'2026-11-07',reason:'Operational need' };
   const createRecall = async (role: UserRole='HOD', employeeId=owner!.id) => {
     // Preserve the legacy one-active-recall-per-employee constraint between independent cases.
@@ -376,6 +451,23 @@ try {
   // The linked request is created by the real recall workflow, not inserted as a TRF fixture.
   const editableRecall = await prepareRecall('PM_APPROVED');
   const linkedTrfId = editableRecall.linked_trf!.id;
+  const linkedVersionBefore = (await admin`select version from public.trfs where id=${linkedTrfId}`)[0]!.version;
+  const linkedRequest = (role: UserRole, action: string, version: number, body: unknown) => app.request(`/trfs/${linkedTrfId}/${action}`, {
+    method:'POST', headers:{ Origin:origin,'Content-Type':'application/json',Cookie:cookies.get(role)!,'If-Match':`"${version}"` },
+    body:JSON.stringify(body),
+  });
+  const [linkedCountsBefore] = await admin`select
+    (select count(*)::int from public.status_history where trf_id=${linkedTrfId}) as history,
+    (select count(*)::int from public.notification_outbox where trf_id=${linkedTrfId}) as outbox`;
+  await check(linkedRequest('GA','revise',linkedVersionBefore,{remarks:'Change linked trip'}),409);
+  await check(linkedRequest('GA','reject',linkedVersionBefore,{remarks:'Reject linked trip'}),409);
+  await check(linkedRequest('EMPLOYEE','cancel',linkedVersionBefore,{remarks:'Cancel linked trip'}),409);
+  assert.equal((await admin`select status from public.early_recall_requests where id=${editableRecall.id}`)[0]?.status,'PM_APPROVED');
+  assert.equal((await admin`select status from public.trfs where id=${linkedTrfId}`)[0]?.status,'PM_APPROVED');
+  const [linkedCountsAfter] = await admin`select
+    (select count(*)::int from public.status_history where trf_id=${linkedTrfId}) as history,
+    (select count(*)::int from public.notification_outbox where trf_id=${linkedTrfId}) as outbox`;
+  assert.deepEqual({ ...linkedCountsAfter }, { ...linkedCountsBefore });
   // Keep the purpose regression independent of the H-14 submission-date regression (#72).
   await admin`update public.trfs set late_submission_reason='Integration fixture' where id=${linkedTrfId}`;
   const linkedBefore = (await admin`select version,purpose_entries from public.trfs where id=${linkedTrfId}`)[0]!;
@@ -428,6 +520,66 @@ try {
     body: JSON.stringify({ remarks:'GA processing done' }) }),200);
   await recallAction(editableRecall.id,'travel_booked','GA');
   await recallAction(editableRecall.id,'confirm_return','HR',{actualReturnDate:recallInput.proposedReturnDate});
+  // Existing broken linked revisions have a supported recovery path through PM cancellation.
+  const legacyRevision = await prepareRecall('PM_APPROVED');
+  await admin`update public.trfs set status='NEEDS_REVISION' where id=${legacyRevision.linked_trf!.id}`;
+  const legacyVersion = (await admin`select version from public.trfs where id=${legacyRevision.linked_trf!.id}`)[0]!.version;
+  await check(app.request(`/trfs/${legacyRevision.linked_trf!.id}/resubmit`, { method:'POST', headers:{
+    Origin:origin,'Content-Type':'application/json',Cookie:cookies.get('EMPLOYEE')!,'If-Match':`"${legacyVersion}"` },
+    body:JSON.stringify({}) }),409);
+  await recallAction(legacyRevision.id,'cancel','PM',{cancellationReason:'Restart linked travel'});
+  assert.equal((await admin`select status from public.early_recall_requests where id=${legacyRevision.id}`)[0]?.status,'CANCELLED');
+  assert.equal((await admin`select status from public.trfs where id=${legacyRevision.linked_trf!.id}`)[0]?.status,'REJECTED');
+
+  // Hold the real OS conversion open while another connection tries to create the same leave period.
+  const converting = await prepareRecall('TRAVEL_BOOKED');
+  let pendingOverlap: Response | Promise<Response> | undefined;
+  await admin.begin(async (tx) => {
+    const [generated] = await tx`select * from public.confirm_early_recall_actual_return(
+      ${userIds.get('HR')!}::uuid,${converting.id}::uuid,${recallInput.proposedReturnDate}::date,'Concurrent conversion')`;
+    assert.equal(generated?.os_generated_days, 8);
+    pendingOverlap = request('HOD','/early-recall-workflow',{action:'create',...recallInput});
+    await waitForBlockedRequests(1);
+  });
+  const refusedOverlap = await check(pendingOverlap!,400);
+  assert.match((await refusedOverlap.json() as {message:string}).message,/sudah pernah dikonversi menjadi OS/);
+  const [converted] = await admin`select count(*)::int as buckets,coalesce(sum(original_days),0)::int as days
+    from public.employee_os_ledger where early_recall_id=${converting.id}`;
+  assert.deepEqual({ ...converted }, { buckets: 1, days: 8 });
+  assert.equal((await admin`select count(*)::int as n from public.early_recall_requests
+    where employee_id=${owner!.id} and status='DRAFT' and approved_leave_start=${recallInput.approvedLeaveStart}`)[0]?.n,0);
+
+  // A pre-existing duplicate draft from an older race still cannot mint a second ledger bucket.
+  const [legacyDuplicate] = await admin`insert into public.early_recall_requests(
+    employee_id,department,requested_by_user_id,request_source_role,approved_leave_start,
+    approved_leave_end,proposed_return_date,actual_return_date,reason,status,
+    hr_validated_by_user_id,hr_validated_at,pm_approved_by_user_id,pm_approved_at,
+    actual_return_confirmed_by_user_id,actual_return_confirmed_at)
+    values (${owner!.id},'HRMD',${userIds.get('HOD')!},'HOD',${recallInput.approvedLeaveStart},
+      ${recallInput.approvedLeaveEnd},${recallInput.proposedReturnDate},${recallInput.proposedReturnDate},
+      'Legacy duplicate','RETURNED_TO_SITE',${userIds.get('HR')!},now(),${userIds.get('PM')!},now(),
+      ${userIds.get('HR')!},now()) returning id`;
+  await assert.rejects(admin`select * from public.generate_early_recall_os(${legacyDuplicate!.id}::uuid)`,
+    /sudah pernah dikonversi menjadi OS/);
+  assert.equal((await admin`select count(*)::int as n from public.employee_os_ledger
+    where early_recall_id=${legacyDuplicate!.id}`)[0]?.n,0);
+  assert.equal((await admin`select status from public.early_recall_requests where id=${legacyDuplicate!.id}`)[0]?.status,'RETURNED_TO_SITE');
+  await admin`update public.early_recall_requests set status='CANCELLED' where id=${legacyDuplicate!.id}`;
+
+  const simultaneous = await prepareRecall('TRAVEL_BOOKED');
+  const bothReturns = await Promise.all([
+    request('HR','/early-recall-workflow',{action:'confirm_return',earlyRecallId:simultaneous.id,
+      actualReturnDate:recallInput.proposedReturnDate,remarks:'First confirmation'}),
+    request('GA','/early-recall-workflow',{action:'confirm_return',earlyRecallId:simultaneous.id,
+      actualReturnDate:recallInput.proposedReturnDate,remarks:'Second confirmation'}),
+  ]);
+  assert.ok(bothReturns.every((response) => [200,409].includes(response.status))
+    && bothReturns.some((response) => response.status === 200), 'concurrent confirmations return success or a stale-state conflict');
+  checks += 2;
+  await check(request('HR','/early-recall-workflow',{action:'confirm_return',earlyRecallId:simultaneous.id,
+    actualReturnDate:recallInput.proposedReturnDate,remarks:'Idempotent retry'}),200);
+  assert.equal((await admin`select count(*)::int as n from public.employee_os_ledger
+    where early_recall_id=${simultaneous.id}`)[0]?.n,1);
   // Execute every allowed mutation role on a suitable real workflow fixture.
   const stages: Record<string,string> = { update:'DRAFT',submit:'DRAFT',hr_validate:'PENDING_HR_VALIDATION',return_revision:'PENDING_HR_VALIDATION',
     pm_approve:'PENDING_PM_APPROVAL',ga_start:'PM_APPROVED',travel_booked:'GA_PROCESSING',acknowledge:'PM_APPROVED',
