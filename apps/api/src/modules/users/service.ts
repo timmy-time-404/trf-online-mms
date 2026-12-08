@@ -8,6 +8,7 @@ import { writeAdminAudit } from '../../audit.ts';
 import type { Actor } from '../../middleware/auth.ts';
 import type { Connection } from '../trf/repository.ts';
 import * as repo from './repository.ts';
+import { assertAdminRemains, lockAdminAvailability } from './adminGuard.ts';
 
 export const userInput = z.object({ username: z.string().trim().min(1).max(128), email: z.email().max(254),
   role: userRoleSchema, department: z.string().max(200).nullable().optional(), employee_id: z.uuid().nullable().optional() }).strict();
@@ -42,23 +43,27 @@ export const createUsersService = (db: Database) => ({
     });
   },
   update: async (actor: Actor, id: string, input: z.output<typeof userPatch>) => db.begin(async (tx) => {
+    await lockAdminAvailability(tx);
     const before = found(await repo.find(tx, id, true));
     const final = { role: input.role ?? before.role, department: input.department === undefined ? before.department : input.department,
       employee_id: input.employee_id === undefined ? before.employee_id : input.employee_id };
     if (before.role === 'EMPLOYEE' && final.role !== 'EMPLOYEE')
       throw new HTTPException(400, { message: 'Perubahan role akun EMPLOYEE harus melalui pengelolaan employee.' });
     await assertRolePrerequisites(tx, final, id);
+    await assertAdminRemains(tx, id, before.role === 'SUPER_ADMIN' && input.role !== undefined && input.role !== 'SUPER_ADMIN');
     const user = found(await repo.update(tx, id, input));
     await writeAdminAudit(tx, actor, 'USER', id, 'UPDATE', before, user);
     return repo.dto(user);
   }),
   active: (actor: Actor, id: string, enabled: boolean) => db.begin(async (tx) => {
+    await lockAdminAvailability(tx);
     // Employee management locks employees before users; keep that order to avoid a deadlock.
     const employees = enabled ? await repo.lockLinkedEmployees(tx,id) : [];
     const before = found(await repo.find(tx, id, true));
     if (employees.some(employee => !employee.is_active)) throw new HTTPException(409, {
       message: 'Employee masih nonaktif. Aktifkan melalui pengelolaan employee terlebih dahulu.',
     });
+    await assertAdminRemains(tx, id, !enabled && before.role === 'SUPER_ADMIN');
     const user = found(await repo.active(tx, id, enabled));
     await writeAdminAudit(tx, actor, 'USER', id, enabled ? 'ENABLE' : 'DEACTIVATE', before, user);
     return repo.dto(user);

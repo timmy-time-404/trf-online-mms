@@ -8,6 +8,7 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { USER_ROLES, type UserRole } from '@trf/shared';
 import { openDatabase } from './db/connection.ts';
 import { createApp } from './app.ts';
+import { createUsersService } from './modules/users/service.ts';
 
 const admin = openDatabase();
 let runtime: ReturnType<typeof postgres> | undefined;
@@ -212,6 +213,38 @@ try {
   assert.ok([200,401].includes(raced[0]!.status)); assert.equal(raced[1]!.status, 200); checks += 2;
   const [liveSessions] = await admin`select count(*)::int as total from public.app_sessions where user_id=${managed.user.id} and revoked_at is null`;
   assert.equal(liveSessions?.total, 0);
+  const adminId = roleUsers.get('SUPER_ADMIN')!;
+  const [auditBefore] = await admin`select count(*)::int as total from public.admin_audit where entity_id=${adminId}`;
+  await expectStatus(request('SUPER_ADMIN', '/users/' + adminId + '/deactivate', 'POST'), 409);
+  await expectStatus(request('SUPER_ADMIN', '/users/' + adminId, 'DELETE'), 409);
+  await expectStatus(request('SUPER_ADMIN', '/users/' + adminId, 'PUT', { role: 'HR' }), 409);
+  const [adminAfter] = await admin`select role,is_active from public.users where id=${adminId}`;
+  assert.equal(adminAfter?.role, 'SUPER_ADMIN'); assert.equal(adminAfter?.is_active, true);
+  const [auditAfter] = await admin`select count(*)::int as total from public.admin_audit where entity_id=${adminId}`;
+  assert.equal(auditAfter?.total, auditBefore?.total, 'rejected mutations write no success audit');
+  await expectStatus(request('SUPER_ADMIN', '/users'), 200,);
+
+  const linkedAdminEmployee = await employee('HRMD');
+  await admin`update public.users set employee_id=${linkedAdminEmployee} where id=${adminId}`;
+  await expectStatus(request('HR', '/employees/' + linkedAdminEmployee, 'DELETE'), 409);
+  const [linkedAfter] = await admin`select is_active from public.employees where id=${linkedAdminEmployee}`;
+  assert.equal(linkedAfter?.is_active, true);
+  await admin`update public.users set employee_id=null where id=${adminId}`;
+
+  const secondAdmin = randomUUID();
+  await admin`insert into public.users(id,username,email,role,is_active,must_change_password)
+    values (${secondAdmin},${secondAdmin},${secondAdmin + '@example.invalid'},'SUPER_ADMIN',true,false)`;
+  users.push(secondAdmin);
+  const service = createUsersService(runtime!);
+  const actor = { id: adminId, role: 'SUPER_ADMIN' as const, department: null, employeeId: null,
+    username: adminId, displayName: 'WP3 Admin' };
+  const concurrent = await Promise.allSettled([
+    service.active(actor, adminId, false), service.active(actor, secondAdmin, false),
+  ]);
+  assert.equal(concurrent.filter((result) => result.status === 'fulfilled').length, 1);
+  assert.equal(concurrent.filter((result) => result.status === 'rejected' && result.reason?.status === 409).length, 1);
+  const [remainingAdmin] = await admin`select count(*)::int as total from public.users where role='SUPER_ADMIN' and is_active=true`;
+  assert.equal(remainingAdmin?.total, 1, 'concurrent deactivations retain an active admin');
   console.log(`WP3 native PostgreSQL integration passed: ${checks} HTTP assertions; seven-role endpoint matrix, one-time credentials, session revocation, private notifications and scoped dashboard.`);
 } finally {
   if (trfs.length) await admin`delete from public.trfs where id in ${admin(trfs)}`;
