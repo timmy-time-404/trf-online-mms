@@ -530,6 +530,56 @@ try {
   await recallAction(legacyRevision.id,'cancel','PM',{cancellationReason:'Restart linked travel'});
   assert.equal((await admin`select status from public.early_recall_requests where id=${legacyRevision.id}`)[0]?.status,'CANCELLED');
   assert.equal((await admin`select status from public.trfs where id=${legacyRevision.linked_trf!.id}`)[0]?.status,'REJECTED');
+
+  // Hold the real OS conversion open while another connection tries to create the same leave period.
+  const converting = await prepareRecall('TRAVEL_BOOKED');
+  let pendingOverlap: Response | Promise<Response> | undefined;
+  await admin.begin(async (tx) => {
+    const [generated] = await tx`select * from public.confirm_early_recall_actual_return(
+      ${userIds.get('HR')!}::uuid,${converting.id}::uuid,${recallInput.proposedReturnDate}::date,'Concurrent conversion')`;
+    assert.equal(generated?.os_generated_days, 8);
+    pendingOverlap = request('HOD','/early-recall-workflow',{action:'create',...recallInput});
+    await waitForBlockedRequests(1);
+  });
+  const refusedOverlap = await check(pendingOverlap!,400);
+  assert.match((await refusedOverlap.json() as {message:string}).message,/sudah pernah dikonversi menjadi OS/);
+  const [converted] = await admin`select count(*)::int as buckets,coalesce(sum(original_days),0)::int as days
+    from public.employee_os_ledger where early_recall_id=${converting.id}`;
+  assert.deepEqual({ ...converted }, { buckets: 1, days: 8 });
+  assert.equal((await admin`select count(*)::int as n from public.early_recall_requests
+    where employee_id=${owner!.id} and status='DRAFT' and approved_leave_start=${recallInput.approvedLeaveStart}`)[0]?.n,0);
+
+  // A pre-existing duplicate draft from an older race still cannot mint a second ledger bucket.
+  const [legacyDuplicate] = await admin`insert into public.early_recall_requests(
+    employee_id,department,requested_by_user_id,request_source_role,approved_leave_start,
+    approved_leave_end,proposed_return_date,actual_return_date,reason,status,
+    hr_validated_by_user_id,hr_validated_at,pm_approved_by_user_id,pm_approved_at,
+    actual_return_confirmed_by_user_id,actual_return_confirmed_at)
+    values (${owner!.id},'HRMD',${userIds.get('HOD')!},'HOD',${recallInput.approvedLeaveStart},
+      ${recallInput.approvedLeaveEnd},${recallInput.proposedReturnDate},${recallInput.proposedReturnDate},
+      'Legacy duplicate','RETURNED_TO_SITE',${userIds.get('HR')!},now(),${userIds.get('PM')!},now(),
+      ${userIds.get('HR')!},now()) returning id`;
+  await assert.rejects(admin`select * from public.generate_early_recall_os(${legacyDuplicate!.id}::uuid)`,
+    /sudah pernah dikonversi menjadi OS/);
+  assert.equal((await admin`select count(*)::int as n from public.employee_os_ledger
+    where early_recall_id=${legacyDuplicate!.id}`)[0]?.n,0);
+  assert.equal((await admin`select status from public.early_recall_requests where id=${legacyDuplicate!.id}`)[0]?.status,'RETURNED_TO_SITE');
+  await admin`update public.early_recall_requests set status='CANCELLED' where id=${legacyDuplicate!.id}`;
+
+  const simultaneous = await prepareRecall('TRAVEL_BOOKED');
+  const bothReturns = await Promise.all([
+    request('HR','/early-recall-workflow',{action:'confirm_return',earlyRecallId:simultaneous.id,
+      actualReturnDate:recallInput.proposedReturnDate,remarks:'First confirmation'}),
+    request('GA','/early-recall-workflow',{action:'confirm_return',earlyRecallId:simultaneous.id,
+      actualReturnDate:recallInput.proposedReturnDate,remarks:'Second confirmation'}),
+  ]);
+  assert.ok(bothReturns.every((response) => [200,409].includes(response.status))
+    && bothReturns.some((response) => response.status === 200), 'concurrent confirmations return success or a stale-state conflict');
+  checks += 2;
+  await check(request('HR','/early-recall-workflow',{action:'confirm_return',earlyRecallId:simultaneous.id,
+    actualReturnDate:recallInput.proposedReturnDate,remarks:'Idempotent retry'}),200);
+  assert.equal((await admin`select count(*)::int as n from public.employee_os_ledger
+    where early_recall_id=${simultaneous.id}`)[0]?.n,1);
   // Execute every allowed mutation role on a suitable real workflow fixture.
   const stages: Record<string,string> = { update:'DRAFT',submit:'DRAFT',hr_validate:'PENDING_HR_VALIDATION',return_revision:'PENDING_HR_VALIDATION',
     pm_approve:'PENDING_PM_APPROVAL',ga_start:'PM_APPROVED',travel_booked:'GA_PROCESSING',acknowledge:'PM_APPROVED',

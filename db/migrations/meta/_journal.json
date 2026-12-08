@@ -24,6 +24,7 @@
     { "idx": 19, "version": "7", "when": 1795392000019, "tag": "0019_trf_urgency_reference", "breakpoints": false },
     { "idx": 20, "version": "7", "when": 1795392000020, "tag": "0020_unlinked_employee_deactivation", "breakpoints": false },
     { "idx": 21, "version": "7", "when": 1795392000021, "tag": "0021_approver_accounts_follow_employee", "breakpoints": false },
-    { "idx": 22, "version": "7", "when": 1795392000022, "tag": "0022_preserve_last_admin", "breakpoints": false }
+    { "idx": 22, "version": "7", "when": 1795392000022, "tag": "0022_preserve_last_admin", "breakpoints": false },
+    { "idx": 23, "version": "7", "when": 1795392000023, "tag": "0023_serialize_early_recall_os", "breakpoints": false }
   ]
 }
