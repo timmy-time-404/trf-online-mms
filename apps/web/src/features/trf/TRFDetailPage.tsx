@@ -1,5 +1,5 @@
 import { Button } from '@/components/ui/button';
-import { apiRequest } from '@/api/client';
+import { ApiError, apiRequest } from '@/api/client';
 import { useAuthStore } from '@/store';
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -31,16 +31,31 @@ const TRFDetailContent: React.FC = () => {
   // The store holds recent TRFs only (Q4). An older one, e.g. opened from a notification,
   // is read from the server; null means the server does not know it or hides it.
   const [fetched, setFetched] = useState<TRF | null | undefined>(undefined);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!id) return;
     let current = true;
+    setLoadError(false);
     apiRequest<TRF>('/trfs/' + encodeURIComponent(id))
       .then((item) => { if (current) setFetched(item); })
-      .catch(() => { if (current) setFetched(null); });
+      .catch((error: unknown) => {
+        if (!current) return;
+        if (error instanceof ApiError && (error.status === 403 || error.status === 404)) setFetched(null);
+        else setLoadError(true);
+      });
     return () => { current = false; };
-  }, [id]);
+  }, [id, attempt]);
 
   const trf = fetched === null ? undefined : fetched ?? (id ? getTRFById(id) : undefined);
+
+  if (loadError) return (
+    <div className="text-center py-12" role="alert">
+      <h2 className="text-xl font-semibold text-gray-900">TRF gagal dimuat</h2>
+      <p className="text-gray-500 mt-2">Periksa koneksi dan coba kembali.</p>
+      <Button className="mt-4" onClick={() => setAttempt((value) => value + 1)}>Coba lagi</Button>
+    </div>
+  );
 
   if (!trf) {
     return (

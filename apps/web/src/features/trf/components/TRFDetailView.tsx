@@ -1,5 +1,6 @@
 import TRFNotice from '@/features/trf/components/TRFNotice';
 import React from 'react';
+import { canEditTRF, canDeleteDraft } from '@/lib/trfPermissions';
 import { useNavigate } from 'react-router-dom';
 import {
   Card,
@@ -135,16 +136,14 @@ const TRFDetailView: React.FC<TRFDetailViewProps> = ({
   const navigate = useNavigate();
   const { currentUser } = useAuthStore();
 
-  const isOwner = !!currentUser?.employeeId && currentUser.employeeId===trf.employeeId;
   const canEdit =
-    isOwner && (trf.status === 'DRAFT' ||
-    trf.status === 'NEEDS_REVISION') ||
+    canEditTRF(currentUser,trf) ||
     (currentUser?.role === 'HR' &&
       trf.status === 'HOD_APPROVED') ||
     (currentUser?.role === 'GA' &&
       trf.status === 'PM_APPROVED');
 
-  const canDelete = isOwner && trf.status === 'DRAFT';
+  const canDelete = canDeleteDraft(currentUser,trf);
   const isEmployee = currentUser?.role === 'EMPLOYEE';
 
   const canSeeVoucher =

@@ -3,6 +3,8 @@
  * Pure functions, so the rules are unit-tested; import-employees.ts does the database work.
  */
 
+import { normalizeIndonesianPhone } from '@trf/shared';
+
 export const IMPORT_ROLES = ['EMPLOYEE', 'ADMIN_DEPT', 'HOD', 'HR', 'PM', 'GA'] as const;
 export type ImportRole = (typeof IMPORT_ROLES)[number];
 
@@ -52,12 +54,15 @@ export function parseCsv(text: string): string[][] {
 
 /** 08xxxxxxxxxx: digits only, a leading 62 country code becomes 0. */
 export const normalizePhone = (value: string) => {
-  const digits = value.replace(/\D/g, '');
-  return digits.startsWith('62') ? `0${digits.slice(2)}` : digits;
+  const normalized = normalizeIndonesianPhone(value);
+  return normalized ? `0${normalized.slice(2)}` : '';
 };
 
-const isDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value)
-  && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+const isDate = (value: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+};
 
 export function validateImport(text: string): { rows: ImportRow[]; errors: string[]; warnings: string[] } {
   const [header, ...body] = parseCsv(text);

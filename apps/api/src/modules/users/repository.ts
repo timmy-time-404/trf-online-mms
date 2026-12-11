@@ -4,9 +4,9 @@ import type { userInput } from './service.ts';
 
 // Explicit projection shared by every user-management response; never SELECT *.
 export const publicColumns = ['id', 'username', 'email', 'role', 'department', 'employee_id', 'is_active', 'must_change_password', 'created_at'];
-// D20: an approver login <employee_code>.<role> belongs to that employee as well.
+// Account ownership survives username changes; employee_id remains the travel identity.
 const employeeMatch = (sql: Connection) => sql`(e.id=u.employee_id or e.user_id=u.id
-  or (u.role='EMPLOYEE' and e.employee_code=u.username) or u.username like e.employee_code || '.%')`;
+  or e.id=u.account_employee_id)`;
 // Authentication queries use the user alias u; explicit and legacy mappings share this rule.
 export const employeeAccountActive = (sql: Connection) => sql`not exists
   (select 1 from public.employees e where ${employeeMatch(sql)} and e.is_active=false)`;

@@ -109,6 +109,34 @@ try {
   await expectStatus(request('HOD', '/not-an-id'), 400);
   // D8: preserve the legacy fixture dates with a late submission reason.
   const input = { lateSubmissionReason: 'Integration fixture', employeeId: employeeA, department: 'spoofed', travelPurpose: 'TRAINING', startDate: '2026-12-01', endDate: '2026-12-02', purposeRemarks: 'Training', travelArrangements: [] };
+  await expectStatus(request('SUPER_ADMIN','','POST',{...input,draft:true,createdByUserId:userIds.get('HR')}),400);
+  const adminDraft=await (await expectStatus(request('SUPER_ADMIN','','POST',{...input,draft:true}),201)).json() as {id:string;createdByUserId:string};
+  createdTRFs.push(adminDraft.id);
+  assert.equal(adminDraft.createdByUserId,userIds.get('SUPER_ADMIN'));
+  const otherAdminId=randomUUID(),otherAdminToken=randomBytes(32).toString('base64url');createdUsers.push(otherAdminId);
+  await admin`insert into public.users(id,username,email,role,is_active,must_change_password)
+    values (${otherAdminId},${otherAdminId},'other-admin@example.invalid','SUPER_ADMIN',true,false)`;
+  await admin`insert into public.app_sessions(user_id,token_hash,expires_at) values
+    (${otherAdminId},${createHash('sha256').update(otherAdminToken).digest('hex')},now()+interval '30 minutes')`;
+  cookies.set('OTHER_ADMIN','__Host-trf-session='+otherAdminToken);
+  await expectStatus(request('OTHER_ADMIN','/'+adminDraft.id,'PUT',{purposeRemarks:'Another admin'}),403);
+  await expectStatus(request('OTHER_ADMIN','/'+adminDraft.id,'DELETE'),403);
+  await expectStatus(request('SUPER_ADMIN','/'+adminDraft.id,'PUT',{purposeRemarks:'Admin assisted draft'}),200);
+  await expectStatus(request('EMPLOYEE','/'+adminDraft.id,'PUT',{purposeRemarks:'Owner keeps control'}),200);
+  await expectStatus(request('SUPER_ADMIN','/'+adminDraft.id+'/submit','POST',{}),403);
+  await expectStatus(request('SUPER_ADMIN','/'+adminDraft.id+'/cancel','POST',{remarks:'Not an owner action'}),403);
+  await expectStatus(request('SUPER_ADMIN','/'+createdTRFs[0],'PUT',{purposeRemarks:'Foreign draft'}),403);
+  await expectStatus(request('HR','/'+adminDraft.id,'PUT',{purposeRemarks:'Wrong role'}),403);
+  await expectStatus(request('SUPER_ADMIN','/'+adminDraft.id,'DELETE'),200);
+  const [draftAudit]=await admin`select actor_user_id,action from public.admin_audit where entity='TRF' and entity_id=${adminDraft.id} and action='DELETE'`;
+  assert.equal(draftAudit?.actor_user_id,userIds.get('SUPER_ADMIN'));assert.equal(draftAudit?.action,'DELETE');
+  assert.equal((await admin`select actor_user_id from public.admin_audit where entity='TRF' and entity_id=${adminDraft.id} and action='UPDATE'`)[0]?.actor_user_id,
+    userIds.get('SUPER_ADMIN'),'admin edit audit survives draft deletion');
+  const handedOver=await (await expectStatus(request('SUPER_ADMIN','','POST',{...input,draft:true}),201)).json() as {id:string};
+  createdTRFs.push(handedOver.id);
+  await expectStatus(request('EMPLOYEE','/'+handedOver.id+'/submit','POST',{}),200);
+  await expectStatus(request('SUPER_ADMIN','/'+handedOver.id,'PUT',{purposeRemarks:'No longer draft'}),403);
+  await expectStatus(request('SUPER_ADMIN','/'+handedOver.id,'DELETE'),403);
   const near = { ...input, startDate:addDays(businessDate(),5), endDate:addDays(businessDate(),6), lateSubmissionReason:undefined };
   await expectStatus(request('EMPLOYEE','','POST',near),400);
   const boundary = await (await expectStatus(request('EMPLOYEE','','POST',{...near,

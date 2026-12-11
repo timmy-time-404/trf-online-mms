@@ -288,7 +288,8 @@ try {
     await assertMutation(id, 'PENDING_APPROVAL', 'ADMIN_DEPT');
   }
   await admin`update public.users set is_active=true,department=' HRMD '`;
-  await admin`update public.users set employee_id=null where id=${users.get('PM')!}`;
+  // Username fallback applies only when both travel identity and account ownership are absent.
+  await admin`update public.users set employee_id=null,account_employee_id=null where id=${users.get('PM')!}`;
   const fallback = await fixture('HR_APPROVED');
   await expectStatus(request('PM', fallback, 'approve'), 200);
   const [fallbackHistory] = await admin`select changed_by_name from public.status_history where trf_id=${fallback}`;

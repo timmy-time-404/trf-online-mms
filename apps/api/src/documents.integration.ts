@@ -92,10 +92,10 @@ try {
   await expect(call(null, `/trf-documents/${t.id}/flightTicket`), 401, 'no session');
   await expect(call('HR', `/trf-documents/${t.id}/flightTicket`), 200, 'HR can see');
 
-  // Replacing a slot keeps exactly one file for it.
+  // An earlier database snapshot must still find its file after a replacement.
   const replaced = await (await expect(up('GA', pdf, uploaded.version), 201, 'replace document')).json() as { version: number; gaDocuments: Record<string, { path: string }> };
   assert.notEqual(replaced.gaDocuments.flightTicket?.path, uploaded.gaDocuments.flightTicket?.path);
-  await assert.rejects(storage.get(uploaded.gaDocuments.flightTicket!.path), 'old file removed after replace');
+  assert.deepEqual(await storage.get(uploaded.gaDocuments.flightTicket!.path),pdf,'snapshot document survives replacement');
 
   // Signed public link: valid, tampered, expired.
   const currentPath = replaced.gaDocuments.flightTicket!.path;
@@ -159,8 +159,12 @@ try {
   checks += 6;
 
   // A successful HTTP status without Fonnte's positive acknowledgement must keep an OTP retryable.
+  const [otpUser] = await admin`select id from public.users where employee_id=${owner}`;
+  const otpHash = createHash('sha256').update(`${otpUser!.id}:123456`).digest('hex');
+  const [verification] = await admin`insert into public.phone_verification_codes(user_id,phone,code_hash,expires_at)
+    values (${otpUser!.id},'6282398454988',${otpHash},now()+interval '5 minutes') returning id`;
   const [otp] = await admin`insert into public.notification_outbox(recipient_phone,template_key,payload)
-    values ('082398454988','PHONE_VERIFICATION',${JSON.stringify({ code: '123456', minutes: 5 })}::jsonb) returning id`;
+    values ('082398454988','PHONE_VERIFICATION',${JSON.stringify({ code: '123456', minutes: 5, verificationId: verification!.id })}::jsonb) returning id`;
   const originalFetch = globalThis.fetch;
   try {
     globalThis.fetch = async () => new Response('{}', { status: 200 });
@@ -181,10 +185,30 @@ try {
   }
 
   // GA can remove a document while the TRF still waits for processing.
+  for (const condition of ['expired', 'verified', 'superseded', 'changed-phone', 'exhausted', 'legacy']) {
+    await admin`delete from public.phone_verification_codes where user_id=${otpUser!.id}`;
+    const [code] = await admin`insert into public.phone_verification_codes(user_id,phone,code_hash,expires_at,created_at)
+      values (${otpUser!.id},'6282398454988',${otpHash},now()+interval '5 minutes',now()-interval '1 second') returning id`;
+    if (condition === 'expired') await admin`update public.phone_verification_codes set expires_at=now()-interval '1 minute' where id=${code!.id}`;
+    if (condition === 'verified') await admin`update public.phone_verification_codes set verified_at=now() where id=${code!.id}`;
+    if (condition === 'exhausted') await admin`update public.phone_verification_codes set attempts=5 where id=${code!.id}`;
+    if (condition === 'changed-phone') await admin`update public.phone_verification_codes set phone='6281200000000' where id=${code!.id}`;
+    if (condition === 'superseded') await admin`insert into public.phone_verification_codes(user_id,phone,code_hash,expires_at)
+      values (${otpUser!.id},'6282398454988',${otpHash},now()+interval '5 minutes')`;
+    await admin`insert into public.notification_outbox(recipient_phone,template_key,payload)
+      values ('082398454988','PHONE_VERIFICATION',${JSON.stringify({ code:'123456',minutes:5,
+        ...(condition === 'legacy' ? {} : { verificationId:code!.id }) })}::jsonb)`;
+    let sends = 0;
+    const stale = await deliverDue(runtime, { send:async () => { sends++; }, allowlist:'all', documentLink:link });
+    assert.equal(stale.skipped, 1, condition); assert.equal(sends, 0, condition); checks += 2;
+  }
+
   const other = await newTRF('PM_APPROVED');
-  const added = await (await expect(call('GA', `/trf-documents/${other.id}/hotelVoucher`, { method: 'POST', body: form(pdf), version: other.version }), 201, 'upload hotel voucher')).json() as { version: number };
+  const added = await (await expect(call('GA', `/trf-documents/${other.id}/hotelVoucher`, { method: 'POST', body: form(pdf), version: other.version }), 201, 'upload hotel voucher')).json() as { version: number; gaDocuments:Record<string,{path:string}> };
   const removed = await (await expect(call('GA', `/trf-documents/${other.id}/hotelVoucher`, { method: 'DELETE', version: added.version }), 200, 'delete document')).json() as { gaDocuments: Record<string, unknown> };
   assert.equal(removed.gaDocuments.hotelVoucher, undefined);
+  assert.deepEqual(await storage.get(added.gaDocuments.hotelVoucher!.path),pdf,
+    'snapshot document survives deletion of its live reference');
 
   console.log(`WP5 PostgreSQL integration passed: ${checks} checks; upload/access/D4, signed links, outbox sent/skipped/retry/failed.`);
 } finally {

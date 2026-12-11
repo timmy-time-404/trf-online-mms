@@ -45,11 +45,34 @@ Skrip di `deploy/backup/` dipasang di VPS sebagai `/usr/local/sbin/trf-backup` d
 
 Memulihkan database production setelah insiden:
 1. Hentikan `api` dan `gateway`.
-2. `restic restore latest --target /var/tmp/r --include /var/backups/trf/trf.dump`.
-3. `pg_restore --clean --if-exists -U trf_owner -d trf` dari dump itu, di dalam kontainer `db`.
-4. Nyalakan kembali, lalu jalankan health check.
+2. Pulihkan dump dan volume dokumen dari **snapshot restic yang sama** ke direktori sementara. Gunakan `docker volume inspect trf-dev_documents` untuk memastikan path volume; jangan hanya memulihkan dump.
+3. `pg_restore --clean --if-exists -U trf_owner -d trf` dari dump itu, di dalam kontainer `db`. Pulihkan file ke volume dokumen dengan kepemilikan dan permission yang sesuai untuk pengguna API.
+4. Periksa seluruh referensi `ga_documents` menggunakan `deploy/backup/verify-documents.mjs` terhadap file hasil restore. Skrip `trf-restore-test.sh` menjalankan pemeriksaan ini pada kontainer disposable: path, keberadaan, ukuran, serta SHA-256 untuk dokumen baru. Dokumen lama tanpa checksum dilaporkan terpisah; metadata tanpa file lokal menyebabkan tes gagal.
+5. Nyalakan kembali setelah validasi lulus, lalu jalankan health check.
+
+Dokumen memakai path versi unik dan tidak ditimpa. Penggantian atau penghapusan referensi dari TRF mempertahankan file fisik supaya snapshot database sebelum perubahan tetap dapat dipulihkan. Link lama tetap ditolak oleh pemeriksaan referensi saat ini. File dari transaksi yang gagal juga dapat tertinggal demi menghindari penghapusan setelah hasil commit tidak diketahui. Pantau kapasitas disk; belum ada garbage collection otomatis. Jangan menghapus versi lama tanpa memeriksa keterjangkauannya dari backup yang masih disimpan.
+
+Tes lokal backup: `pnpm test:backup` menguji validator file nyata dan menjalankan skrip shell dengan Docker/restic stub. Bash diperlukan; di Windows dengan beberapa instalasi Bash, arahkan `TRF_TEST_BASH` ke Git Bash. Tes ini bukan bukti restore container/restic produksi; jalankan uji restore disposable pada host yang disetujui sebelum mengandalkan versi backup baru.
+
+### Master SITE dan kepemilikan akun
+
+HR dan Super Admin dapat menambah SITE resmi melalui tombol **Tambah SITE** di Employee Management. Nama dan kode wajib; kode unik tanpa membedakan huruf besar/kecil. Setelah disimpan, daftar SITE dimuat ulang agar onboarding dapat dilanjutkan. Department, roster, SITE dan planned D1 tetap wajib; patch ini tidak memasukkan SITE atau tanggal produksi fiktif.
+
+Migrasi `0024_stable_account_employee` mengisi relasi `users.account_employee_id` dari mapping lama dan menjaga kaitan akun role saat username diubah. Relasi ini terpisah dari identitas pemilik TRF; hak akses TRF tidak diperluas. Akun lama yang telah kehilangan prefix sebelum migrasi dan tidak memiliki relasi eksplisit memerlukan rekonsiliasi resmi, bukan tebakan berdasarkan email bersama. Migrasi `0025_site_master` menambah izin insert SITE, kode unik, dan audit LOCATION. Jalankan migrasi sebelum API versi baru pada deployment yang disetujui nanti.
+
+### Transfer department, kehadiran aktual, dan draft bantuan admin
+
+Keputusan pemilik 11 Desember 2026 untuk AUD-12, AUD-07 dan AUD-11:
+
+- Saat HR/Super Admin mengubah department employee, setiap akun role terkait harus mendapat keputusan eksplisit: **pindahkan** ke department baru, **pertahankan** penugasan saat ini dengan alasan wajib, atau **nonaktifkan**. Akun nonaktif juga ditinjau agar penugasan saat diaktifkan kembali jelas. Perubahan employee, keputusan akun dan audit disimpan atomik. Sesi akun role terkait dicabut; pengguna login kembali. Keputusan yang tidak lengkap atau berdasarkan role/department/status akun yang sudah berubah ditolak dan perlu dimuat ulang. Perlindungan Super Admin aktif terakhir tetap berlaku. Endpoint employee lama menolak transfer dengan akun role dan mengarahkan ke Employee Management.
+- **On Site Active** menghitung employee aktif yang unik, memiliki Site In aktual pada atau sebelum tanggal bisnis WITA, belum memiliki Site Out aktual, dan berada pada cycle ON_SITE/TRAVEL_OUT_PENDING. Jadwal dan TRF GA_PROCESSED bukan bukti kehadiran. Department mengikuti data employee saat ini dan cakupan role tetap berlaku. **Days In Site** menjumlahkan selisih tanggal WITA sejak Site In aktual untuk employee yang masih berada di site; hari masuk bernilai 0, sesuai perhitungan actual_site_days database. Metrik jumlah perjalanan tetap berdasarkan TRF.
+- Super Admin boleh mengedit/menghapus draft yang dibuatnya sendiri selama status masih **DRAFT**. Identitas pembuat berasal dari sesi server, bukan input formulir. Employee tetap pemilik pengajuan dan dapat mengelola/mengirim draft; hak approval tidak berubah. Hak bantuan ini tidak memberi izin mengirim atau membatalkan pengajuan atas nama employee. Setelah pengajuan meninggalkan DRAFT, Super Admin pembuat tidak mendapat hak edit/delete tambahan. Edit dicatat di status history; edit oleh admin pembuat dan penghapusan juga dicatat pada admin_audit agar jejak pelaku tetap ada setelah draft dihapus.
+
+Migrasi `0026_transfer_retry_read` memberi izin baca kolom audit yang diperlukan untuk retry transfer, tanpa izin mengubah audit. Migrasi `0027_draft_creator` menambahkan identitas pembuat TRF dan audit entity TRF. Untuk data lama, pembuat hanya diisi bila ada bukti creation history yang cocok dengan akun user; draft tanpa bukti tetap dikelola employee pemilik. Migrasi belum boleh diterapkan pada VPS tanpa deployment yang disetujui. AUD-04 tetap menunggu daftar approver resmi; jangan mengisi penugasan fiktif atau melewati tahap approval yang belum memiliki petugas.
 
 ## Persiapan host
+
+Workflow `Deployment foundation` memakai `deploy/compose.ci.yaml` paling akhir, hanya untuk stack disposable GitHub Actions. API dan db-tools berjalan dalam mode test; OTP dimatikan dan WA tetap allowlist agar fixture sintetis dapat diuji tanpa pengiriman nyata. Overlay ini juga wajib pada tahap auth, browser dan go-live reset di CI. Jangan menyertakannya pada perintah produksi. Mode produksi tetap menolak konfigurasi OTP yang tidak diwajibkan. `pnpm test:ci-config` memeriksa hasil merge Compose tanpa memerlukan daemon Docker; workflow juga memeriksa guard produksi dari image yang baru dibangun.
 
 - Docker Engine dan Compose yang mendukung `up --wait`.
 - OpenSSL untuk menghasilkan secret lokal.
@@ -110,11 +133,13 @@ Keputusan Q6b: karyawan mengonfirmasi nomor WhatsApp-nya dengan kode 6 angka yan
 
 - Aturannya hanya berlaku kalau `PHONE_VERIFICATION=required` di `deploy/.env`. Default-nya `off`, karena di pengembangan dan UAT WhatsApp hanya sampai ke nomor allowlist, sehingga hampir semua akun akan terkunci. Nyalakan saat go-live, bersama `WA_MODE=all`.
 - Kode berlaku 5 menit, maksimal 5 kali salah per kode, kirim ulang paling cepat setelah 60 detik, dan maksimal 5 kode per jam. Database hanya menyimpan hash kode.
+- Worker memeriksa ulang kode sebelum mengirim: kode yang kedaluwarsa, sudah dipakai, digantikan kode baru, atau tidak cocok dengan nomor saat ini ditandai `SKIPPED`. Antrean OTP dari versi lama tanpa `verificationId` juga dilewati; pengguna perlu meminta kode baru setelah masa tunggu kirim ulang. Perubahan ini tidak memerlukan migrasi database.
 - Akun approver `<employee_id>.<role>` memakai nomor karyawannya. Selama password-nya masih sementara (Employee ID), **setiap akun** harus memverifikasi kode sendiri sebelum mengganti password, walaupun nomor itu sudah diverifikasi lewat akun lain. Setelah password diganti, nomor yang sudah terverifikasi berlaku untuk semua akun karyawan itu.
 - Reset password oleh HR menerbitkan Employee ID lagi sebagai password, jadi akun yang direset diminta kode baru sebelum mengganti password.
 - Akun tanpa data karyawan (misalnya admin) tidak diminta verifikasi.
 - Akun karyawan yang nomor HP-nya kosong atau tidak valid **tidak bisa mengganti password sementara** (403 `PHONE_MISSING`); halaman `/verify-phone` meminta karyawan menghubungi HR. HR memperbaiki nomor di Employee Management, lalu karyawan login lagi dan memverifikasi nomornya. Akun yang passwordnya sudah diganti tetap bisa dipakai.
-- Kalau Fonnte bermasalah, karyawan yang belum terverifikasi tidak bisa memakai aplikasi. Matikan sementara dengan `PHONE_VERIFICATION=off`, lalu `$FULL up -d api`.
+- Kalau Fonnte bermasalah, pertahankan OTP aktif. Periksa konektivitas dan acknowledgement provider, pulihkan layanan, lalu minta pengguna mengirim kode baru; kode antrean yang tidak berlaku akan dilewati. Jangan membuka akses akun berpassword awal Employee ID untuk mengatasi gangguan pengiriman.
+- API produksi menolak startup tanpa `PHONE_VERIFICATION=required` dan `WA_MODE=all`. Import dengan `IMPORT_APPLY=1` juga mewajibkan keduanya sebelum membuka transaksi; dry run tetap tersedia. Mode development/test dapat memakai allowlist. Password awal tetap Employee ID.
 
 ## Menjalankan fondasi privat
 

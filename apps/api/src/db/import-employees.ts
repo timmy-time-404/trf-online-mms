@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { hash } from '@node-rs/argon2';
 import { openDatabase } from './connection.ts';
 import { roleUsername, validateImport } from './employee-import.ts';
+import { assertPhoneDeliveryConfiguration } from '../config.ts';
 
 /**
  * Imports the HR employee list (docs/deployment.md, "Import data karyawan").
@@ -17,6 +18,7 @@ import { roleUsername, validateImport } from './employee-import.ts';
 const file = process.env.IMPORT_FILE;
 if (!file) throw new Error('Set IMPORT_FILE to the CSV export of the HR template.');
 const apply = process.env.IMPORT_APPLY === '1';
+if (apply) assertPhoneDeliveryConfiguration();
 const actorUsername = process.env.IMPORT_ACTOR ?? 'superadmin';
 
 const { rows, errors, warnings } = validateImport(readFileSync(file, 'utf8'));

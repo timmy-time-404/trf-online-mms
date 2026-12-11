@@ -8,7 +8,7 @@ import { writeAdminAudit } from '../../audit.ts';
 import type { Actor } from '../../middleware/auth.ts';
 import type { Connection } from '../trf/repository.ts';
 import * as repo from './repository.ts';
-import { assertAdminRemains, lockAdminAvailability } from './adminGuard.ts';
+import { assertAdminAvailable, assertAdminRemains, lockAdminAvailability } from './adminGuard.ts';
 
 export const userInput = z.object({ username: z.string().trim().min(1).max(128), email: z.email().max(254),
   role: userRoleSchema, department: z.string().max(200).nullable().optional(), employee_id: z.uuid().nullable().optional() }).strict();
@@ -50,8 +50,13 @@ export const createUsersService = (db: Database) => ({
     if (before.role === 'EMPLOYEE' && final.role !== 'EMPLOYEE')
       throw new HTTPException(400, { message: 'Perubahan role akun EMPLOYEE harus melalui pengelolaan employee.' });
     await assertRolePrerequisites(tx, final, id);
-    await assertAdminRemains(tx, id, before.role === 'SUPER_ADMIN' && input.role !== undefined && input.role !== 'SUPER_ADMIN');
+    if (input.username !== undefined) {
+      const [collision] = await tx`select 1 from public.employees e where starts_with(${input.username},e.employee_code || '.')
+        and e.id is distinct from (select account_employee_id from public.users where id=${id}) limit 1`;
+      if (collision) throw new HTTPException(409, { message: 'Username menyerupai akun employee lain. Gunakan nama login yang berbeda.' });
+    }
     const user = found(await repo.update(tx, id, input));
+    if (before.role === 'SUPER_ADMIN' && before.is_active) await assertAdminAvailable(tx);
     await writeAdminAudit(tx, actor, 'USER', id, 'UPDATE', before, user);
     return repo.dto(user);
   }),
