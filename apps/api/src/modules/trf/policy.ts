@@ -11,7 +11,8 @@ export const canSeeTRF = (actor: Actor, trf: { employee_id: string; department: 
     case 'HR': case 'PM': case 'GA': case 'SUPER_ADMIN': return true;
   }
 };
-export function assertCanEdit(actor: Actor, trf: { employee_id: string; status: string }) {
+export function assertCanEdit(actor: Actor, trf: { employee_id: string; status: string; created_by_user_id?:string|null }, allowDraftCreator=false) {
+  if (allowDraftCreator && actor.role==='SUPER_ADMIN' && trf.status==='DRAFT' && trf.created_by_user_id===actor.id) return;
   if (actor.employeeId !== trf.employee_id) {
     throw new HTTPException(403, { message: 'TRF hanya dapat diedit pemiliknya.' });
   }

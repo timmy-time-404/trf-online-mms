@@ -149,7 +149,7 @@ const DashboardPage: React.FC = () => {
             title="On Site Active"
             value={stats.onSiteActive}
             icon={Users}
-            description="Karyawan yang sedang aktif berada di site"
+            description="Karyawan unik dengan Site In aktual dan belum Site Out"
             color="purple"
           />
         )}
@@ -161,7 +161,7 @@ const DashboardPage: React.FC = () => {
             title="Days In Site"
             value={stats.daysInSite}
             icon={Clock}
-            description="Total durasi perjalanan aktif di site"
+            description="Jumlah hari sejak Site In aktual karyawan yang masih di site"
             color="orange"
           />
         )}

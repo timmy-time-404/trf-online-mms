@@ -1,8 +1,11 @@
 import { hash } from '@node-rs/argon2';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
+import { normalizeIndonesianPhone } from '@trf/shared';
 import { jsonBody, parse, protectedRoutes, type Database } from '../../http.ts';
 import { actionBody, date, optionalText, requireChangedPassword, rpc, text } from '../operations.ts';
+import { relatedRoleAccounts, prepareDepartmentTransfer, applyDepartmentTransfer } from './departmentTransfer.ts';
+import { lockAdminAvailability } from '../users/adminGuard.ts';
 
 export const EMPLOYEE_ACTION_ROLES = Object.fromEntries(
   ['master_data', 'list', 'create', 'update', 'set_active', 'reset_password'].map((action) => [action, ['HR', 'SUPER_ADMIN'] as const]),
@@ -10,7 +13,8 @@ export const EMPLOYEE_ACTION_ROLES = Object.fromEntries(
 const profile = z.object({
   employeeName: text.max(200), employeeType: text.toUpperCase().pipe(z.enum(['EMPLOYEE', 'VISITOR'])),
   email: text.max(254).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/),
-  phone: text.max(30).refine((v) => v.replace(/\D/g, '').length >= 8), department: text.max(200),
+  phone: text.max(30).refine((v) => normalizeIndonesianPhone(v) !== null, 'Nomor WhatsApp tidak valid.')
+    .transform((v) => normalizeIndonesianPhone(v)!), department: text.max(200),
   section: optionalText, jobTitle: text.max(200), joinDate: date, pointOfHire: optionalText,
   rosterCode: z.enum(['4:2', '5:2', '6:2', '8:2', '10:2']), siteLocationId: z.uuid(), plannedD1: date,
   // Kept on record only; the first password is the employee ID (owner decision 2026-12-07, replaces Q3b).
@@ -33,11 +37,24 @@ export function createEmployeeManagementRoutes(db: Database, origin: string) {
         const ids = (listed.items ?? []).map((record) => record.employee_id);
         const dates = new Map(ids.length ? (await tx<{ id: string; birth_date: string | null }[]>`
           select id,birth_date::text from public.employees where id in ${tx(ids)}`).map((row) => [row.id, row.birth_date]) : []);
-        return { ...listed, items: (listed.items ?? []).map((record) => ({ ...record, birth_date: dates.get(record.employee_id) ?? null })) };
+        const accounts=await relatedRoleAccounts(tx,ids);
+        return { ...listed, items: (listed.items ?? []).map((record) => ({ ...record, birth_date: dates.get(record.employee_id) ?? null,
+          role_accounts:accounts.filter(account=>account.owner_id===record.employee_id).map(account=>({id:account.id,username:account.username,
+            role:account.role,department:account.department,isActive:account.is_active})) })) };
       }
       args.p_operation_key = parse(text.max(200).default(`EMPLOYEE_MANAGEMENT:${action}:${crypto.randomUUID()}`), body.operationKey);
       // Serialize retries before the legacy routines inspect their audit records.
       await tx`select pg_advisory_xact_lock(hashtextextended(${String(args.p_operation_key)},0))`;
+      if (action==='update') {
+        const [previous]=await tx`select employee_id,actor_user_id,after_data from public.employee_management_audit
+          where operation_key=${String(args.p_operation_key)} and action='UPDATE'`;
+        if (previous) {
+          if (previous.employee_id!==body.employeeId || previous.actor_user_id!==actor.id)
+            throw new HTTPException(409,{message:'Operation key sudah digunakan untuk perubahan lain.'});
+          return {result:previous.after_data};
+        }
+        await lockAdminAvailability(tx);
+      }
       let birthDate: string | undefined;
       if (action === 'create' || action === 'update') {
         const p = parse(profile, body);
@@ -49,6 +66,7 @@ export function createEmployeeManagementRoutes(db: Database, origin: string) {
       }
       if (action === 'create') args.p_employee_code = parse(text.regex(/^\d{7}$/), body.employeeCode);
       else args.p_employee_id = parse(z.uuid(), body.employeeId);
+      const transfer=action==='update' ? await prepareDepartmentTransfer(tx,String(args.p_employee_id),String(args.p_department),body.roleDecisions) : null;
       if (action === 'set_active') args.p_is_active = parse(z.boolean(), body.isActive);
       if (action === 'set_active' || action === 'reset_password') args.p_remarks = parse(text.max(1000), body.remarks);
       // The first and every reset password is the employee ID; the user must change it at login (7-day expiry).
@@ -63,6 +81,9 @@ export function createEmployeeManagementRoutes(db: Database, origin: string) {
       const names: Record<string, string> = { create: 'create_employee_onboarding', update: 'update_employee_management',
         set_active: 'set_employee_management_active', reset_password: 'reset_employee_temporary_password' };
       const result = await rpc(tx, names[action]!, args) as Record<string, unknown>;
+      if (transfer) {
+        await applyDepartmentTransfer(tx,actor,transfer,String(args.p_operation_key));
+      }
       if (temporaryPassword && result.idempotent === true)
         throw new HTTPException(409, { message: 'Permintaan sudah diproses. Jalankan reset baru untuk password sementara baru.' });
       const employeeId = action === 'create' ? (result.employee as { id?: string } | undefined)?.id : String(args.p_employee_id ?? '');

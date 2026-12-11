@@ -95,6 +95,9 @@ try {
   const profile = { employeeName:'Onboarded Employee',employeeType:'EMPLOYEE',email:'onboarded@example.invalid',phone:'082398454988',
     department:'HRMD',jobTitle:'Engineer',joinDate:'2026-01-01',birthDate:'1995-08-17',rosterCode:'8:2',siteLocationId:site.id,plannedD1:'2026-10-01' };
   const operationKey = randomUUID();
+  for (const role of ['HR', 'SUPER_ADMIN'] as const) {
+    await invoke(role,'/employee-management',{action:'create',...profile,phone:'WA: 081200000001',employeeCode:'INVALID-PHONE',operationKey:randomUUID()},400);
+  }
   const onboard = await invoke('HR','/employee-management',{action:'create',...profile,employeeCode:'1234567',operationKey});
   const credentials = onboard.credentials as { username: string; temporaryPassword: string; shownOnce: boolean };
   assert.equal(credentials.shownOnce,true);
@@ -104,6 +107,7 @@ try {
   const noBirth = await invoke('HR','/employee-management',{action:'create',...withoutBirthDate,email:'no-birth@example.invalid',employeeCode:'1111111',operationKey:randomUUID()});
   assert.equal((noBirth.credentials as typeof credentials).temporaryPassword,'1111111');
   const result = onboard.result as { employee: { id: string }; user: { id: string }; site_cycle: { id: string } };
+  await invoke('HR','/employee-management',{action:'update',...profile,phone:'WA: 081200000001',employeeId:result.employee.id,operationKey:randomUUID()},400);
   // #98: Users cannot bypass employee deactivation; canonical reactivation is required.
   const disabled = (await invoke('HR','/employee-management',{action:'create',...profile,
     employeeCode:'8888888',operationKey:randomUUID()})).result as typeof result;
@@ -290,6 +294,47 @@ try {
   await invoke('HR','/employee-management',{action:'create',...profile,employeeCode:'1234567',operationKey},409);
   await invoke('SUPER_ADMIN','/employee-management',{action:'update',...profile,employeeName:'Updated employee',employeeId:result.employee.id,operationKey:randomUUID()});
   const resetBody = { action:'reset_password',employeeId:result.employee.id,operationKey:randomUUID(),remarks:'Testing reset' };
+  // Department transfer requires a decision for every linked role account, in one transaction.
+  const transferred = (await invoke('HR','/employee-management',{action:'create',...profile,employeeCode:'7171717',operationKey:randomUUID()})).result as typeof result;
+  await admin`insert into public.reference_master(category,code,name) values ('DEPARTMENT','TRANSFER','Transfer Dept')`;
+  const transferAccounts: {userId:string;role:string;department:string;isActive:boolean;action:string;remarks:string}[] = [];
+  for (const [role,action] of [['HOD','MOVE'],['GA','KEEP'],['ADMIN_DEPT','DEACTIVATE']] as const) {
+    const [account] = await admin`insert into public.users(username,email,role,department,is_active,must_change_password)
+      values (${`7171717.${role}`},'transfer@example.invalid',${role},'HRMD',true,false) returning id`;
+    transferAccounts.push({userId:account!.id,role:role!,department:'HRMD',isActive:true,action:action!,remarks:'Official transfer decision'});
+    await admin`insert into public.app_sessions(user_id,token_hash,expires_at) values
+      (${account!.id},${createHash('sha256').update(randomBytes(32)).digest('hex')},now()+interval '30 minutes')`;
+  }
+  const transferBody = {action:'update',...profile,department:'Transfer Dept',employeeId:transferred.employee.id,operationKey:randomUUID()};
+  await invoke('HR','/employee-management',transferBody,400);
+  await invoke('HR','/employee-management',{...transferBody,roleDecisions:transferAccounts.map(a=>({...a,remarks:''}))},400);
+  await invoke('HR','/employee-management',{...transferBody,roleDecisions:transferAccounts.map(a=>({...a,department:'Stale department'}))},409);
+  await invoke('HR','/employee-management',{...transferBody,roleDecisions:[transferAccounts[0],transferAccounts[0],transferAccounts[2]]},400);
+  await check(app.request('/employees/'+transferred.employee.id,{method:'PUT',headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookies.get('HR')!},
+    body:JSON.stringify({department:'Transfer Dept'})}),409);
+  assert.equal((await admin`select department from public.employees where id=${transferred.employee.id}`)[0]?.department,'HRMD');
+  await admin`revoke insert on public.admin_audit from trf_auth_runtime`;
+  try {
+    await invoke('HR','/employee-management',{...transferBody,roleDecisions:transferAccounts},500);
+    assert.equal((await admin`select department from public.employees where id=${transferred.employee.id}`)[0]?.department,'HRMD','audit failure rolls back the profile transfer');
+    for (const account of transferAccounts) {
+      const [unchanged]=await admin`select department,is_active from public.users where id=${account.userId}`;
+      assert.equal(unchanged?.department,'HRMD');assert.equal(unchanged?.is_active,true);
+      assert.equal((await admin`select count(*)::int as n from public.app_sessions where user_id=${account.userId} and revoked_at is null`)[0]?.n,1);
+    }
+  } finally { await admin`grant insert on public.admin_audit to trf_auth_runtime`; }
+  const transferredResult = await invoke('HR','/employee-management',{...transferBody,roleDecisions:transferAccounts});
+  assert.ok(transferredResult.result);
+  for (const account of transferAccounts) {
+    const [changed] = await admin`select department,is_active from public.users where id=${account.userId}`;
+    assert.equal(changed?.department,account.action==='MOVE'?'Transfer Dept':'HRMD');
+    assert.equal(changed?.is_active,account.action!=='DEACTIVATE');
+    assert.equal((await admin`select count(*)::int as n from public.app_sessions where user_id=${account.userId} and revoked_at is null`)[0]?.n,0,
+      'scope change, keep decision and deactivation revoke old sessions');
+    assert.equal((await admin`select count(*)::int as n from public.admin_audit where entity='USER' and entity_id=${account.userId}`)[0]?.n,1);
+  }
+  await invoke('HR','/employee-management',{...transferBody,roleDecisions:transferAccounts});
+  assert.equal((await admin`select count(*)::int as n from public.admin_audit where entity='USER' and entity_id=${transferAccounts[0]!.userId}`)[0]?.n,1,'replay does not repeat decisions');
   const reset = await invoke('HR','/employee-management',resetBody);
   await invoke('HR','/employee-management',resetBody,409);
   const reset2 = await invoke('SUPER_ADMIN','/employee-management',{...resetBody,operationKey:randomUUID()});
@@ -321,10 +366,11 @@ try {
     await check(asOwner('/trfs'),403);
     await check(asOwner('/auth/phone-verification/send',{}),200);
     await check(asOwner('/auth/phone-verification/send',{}),429);
-    const [sent] = await admin`select payload->>'code' as code,recipient_phone from public.notification_outbox
+    const [sent] = await admin`select payload->>'code' as code,payload->>'verificationId' as verification_id,recipient_phone from public.notification_outbox
       where template_key='PHONE_VERIFICATION' order by created_at desc limit 1`;
     assert.match(String(sent?.code),/^\d{6}$/); assert.equal(sent?.recipient_phone,'6282398454988');
-    const [stored] = await admin`select code_hash from public.phone_verification_codes where user_id=${result.user.id}`;
+    const [stored] = await admin`select id,code_hash from public.phone_verification_codes where user_id=${result.user.id}`;
+    assert.equal(sent?.verification_id, stored?.id, 'queued OTP references the persisted verification');
     assert.ok(!String(stored?.code_hash).includes(String(sent?.code)),'only a hash of the code is stored');
     await check(asOwner('/auth/phone-verification/confirm',{ code: sent!.code === '000000' ? '111111' : '000000' }),400);
     await check(asOwner('/auth/phone-verification/confirm',{ code: sent!.code }),200);
@@ -353,11 +399,12 @@ try {
     headers:{ Origin:origin,'Content-Type':'application/json',Cookie:cookie }, body: body === undefined ? undefined : JSON.stringify(body) });
   process.env.PHONE_VERIFICATION = 'required';
   try {
-    // A blank or invalid number, also when set through the older employee endpoint, cannot skip the OTP.
-    const setPhone = (phone: string) => check(app.request('/employees/'+approver.employee.id,{method:'PUT',
-      headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookies.get('HR')!},body:JSON.stringify({phone})}),200);
+    // New edits reject invalid numbers; pre-existing invalid data still cannot bypass OTP.
+    const setPhone = (phone: string, status = 200) => check(app.request('/employees/'+approver.employee.id,{method:'PUT',
+      headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookies.get('HR')!},body:JSON.stringify({phone})}),status);
     for (const phone of ['','12']) {
-      await setPhone(phone);
+      await setPhone(phone, phone ? 400 : 200);
+      if (phone) await admin`update public.employees set phone=${phone} where id=${approver.employee.id}`;
       for (const username of ['9090909','9090909.hod']) {
         const missing = await check(login(username,'9090909'),200);
         const user = (await missing.json() as { user: { phoneVerificationRequired: boolean; phoneMissing?: boolean } }).user;
@@ -395,11 +442,16 @@ try {
     await check(send(travelCookie,'/auth/phone-verification/confirm',{ code: travelOtp!.code }),200);
     await check(send(travelCookie,'/auth/change-password',{currentPassword:'9090909',newPassword:'Traveller123'}),200);
     // Once the password is the owner's own, the confirmed number is enough for every login.
-    const changedLogin = await check(login('9090909.hod','Approver123'),200);
+    await check(app.request('/users/'+approverUser!.id,{method:'PUT',headers:{Origin:origin,
+      'Content-Type':'application/json',Cookie:cookies.get('SUPER_ADMIN')!},body:JSON.stringify({username:'named.approver'})}),200);
+    const changedLogin = await check(login('named.approver','Approver123'),200);
     assert.equal((await changedLogin.json() as { user: { phoneVerificationRequired: boolean } }).user.phoneVerificationRequired,false);
+    await admin`update public.employees set phone='081234500088' where id=${approver.employee.id}`;
+    await check(send(changedLogin.headers.get('Set-Cookie')!.split(';')[0]!,'/trfs'),403);
+    await admin`update public.employees set phone='081234500077' where id=${approver.employee.id}`;
     // An HR reset issues the employee ID again, so the next temporary password needs a new code.
     await invoke('HR','/employee-management',{action:'reset_password',employeeId:approver.employee.id,operationKey:randomUUID(),remarks:'Reset before OTP'});
-    const afterReset = await check(login('9090909.hod','9090909'),200);
+    const afterReset = await check(login('named.approver','9090909'),200);
     assert.equal((await afterReset.json() as { user: { phoneVerificationRequired: boolean } }).user.phoneVerificationRequired,true);
   } finally {
     delete process.env.PHONE_VERIFICATION;
@@ -408,14 +460,14 @@ try {
   const [approverReset] = await admin`select password_hash,must_change_password from public.users where id=${approverUser!.id}`;
   assert.equal(approverReset?.must_change_password,true);
   assert.ok(await verify(approverReset!.password_hash,'9090909'),'an HR reset also resets the approver login');
-  const approverCookie2 = (await check(login('9090909.hod','9090909'),200)).headers.get('Set-Cookie')!.split(';')[0]!;
+  const approverCookie2 = (await check(login('named.approver','9090909'),200)).headers.get('Set-Cookie')!.split(';')[0]!;
   await invoke('HR','/employee-management',{action:'set_active',employeeId:approver.employee.id,isActive:false,operationKey:randomUUID(),remarks:'Approver leaves'});
   assert.equal((await admin`select is_active from public.users where id=${approverUser!.id}`)[0]?.is_active,false);
   await check(app.request('/auth/me',{headers:{Cookie:approverCookie2}}),401);
-  await check(login('9090909.hod','9090909'),401);
+  await check(login('named.approver','9090909'),401);
   // Even if the approver login were left active, the inactive employee blocks it.
   await admin`update public.users set is_active=true where id=${approverUser!.id}`;
-  await check(login('9090909.hod','9090909'),401);
+  await check(login('named.approver','9090909'),401);
   await admin`update public.users set is_active=false where id=${approverUser!.id}`;
   const recallInput = { employeeId:owner!.id, approvedLeaveStart:'2026-11-01', approvedLeaveEnd:'2026-11-14',proposedReturnDate:'2026-11-07',reason:'Operational need' };
   const createRecall = async (role: UserRole='HOD', employeeId=owner!.id) => {

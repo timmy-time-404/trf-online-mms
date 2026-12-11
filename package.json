@@ -17,7 +17,9 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r lint",
-    "test": "pnpm --filter @trf/shared build && pnpm -r test",
+    "test": "pnpm --filter @trf/shared build && pnpm -r test && pnpm test:backup",
+    "test:backup": "node --test deploy/backup/verify-documents.test.mjs deploy/backup/scripts.test.mjs",
+    "test:ci-config": "node --test deploy/ci-config.test.mjs",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   }
 }

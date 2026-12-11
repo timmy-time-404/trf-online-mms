@@ -27,6 +27,7 @@ export interface EmployeeManagementMasterData {
 }
 
 export interface EmployeeManagementRecord {
+  role_accounts?: EmployeeRoleAccount[];
   employee_id: string;
   employee_code: string;
   employee_name: string;
@@ -140,6 +141,15 @@ export interface UpdateEmployeeManagementInput
   extends EmployeeManagementProfileInput {
   operationKey: string;
   employeeId: string;
+  roleDecisions?: EmployeeRoleDecision[];
+}
+
+export interface EmployeeRoleAccount {
+  id:string; username:string; role:import('@/types').UserRole; department:string|null; isActive:boolean;
+}
+export interface EmployeeRoleDecision {
+  userId:string; role:import('@/types').UserRole; department:string|null; isActive:boolean;
+  action:'MOVE'|'KEEP'|'DEACTIVATE'; remarks:string;
 }
 
 export interface SetEmployeeActiveInput {

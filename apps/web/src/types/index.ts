@@ -182,6 +182,7 @@ export interface Notification {
 // ============================================
 
 export interface TRF {
+  createdByUserId?: string;
   version?: number;
   etag?: string;
   urgent?: boolean;

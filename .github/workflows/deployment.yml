@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 15
     env:
       RELEASE_TAG: ci-${{ github.sha }}
-      COMPOSE_FILE: deploy/compose.yaml
+      COMPOSE_FILE: deploy/compose.yaml:deploy/compose.ci.yaml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Verify release readiness and rollback decisions without deployment
@@ -27,11 +27,23 @@ jobs:
         run: sudo sh deploy/init-secrets.sh
       - name: Validate configuration
         run: |
+          node --test deploy/ci-config.test.mjs
           docker compose config --quiet
           APP_DOMAIN=example.org docker compose -f deploy/compose.yaml -f deploy/compose.domain.yaml config --quiet
           APP_DOMAIN=example.org docker compose -f deploy/compose.yaml -f deploy/compose.auth.yaml -f deploy/compose.domain.yaml config --quiet
+          APP_DOMAIN=example.org docker compose -f deploy/compose.yaml -f deploy/compose.auth.yaml -f deploy/compose.ci.yaml config --quiet
       - name: Build and start private foundation
         run: docker compose up --build --detach --wait --wait-timeout 120
+      - name: Verify CI mode and fail-closed production configuration
+        run: |
+          docker compose run --rm --no-deps --entrypoint node api --input-type=module -e '
+            import assert from "node:assert/strict";
+            import {loadConfig} from "./dist/config.js";
+            assert.equal(loadConfig().NODE_ENV, "test");
+            assert.throws(() => loadConfig({NODE_ENV:"production",PHONE_VERIFICATION:"off",WA_MODE:"all"}));
+            assert.throws(() => loadConfig({NODE_ENV:"production",PHONE_VERIFICATION:"required",WA_MODE:"allowlist"}));
+            assert.equal(loadConfig({NODE_ENV:"production",PHONE_VERIFICATION:"required",WA_MODE:"all"}).NODE_ENV, "production");
+          '
       - name: Migrate, verify schema, and seed disposable test data
         shell: bash
         run: |
@@ -60,7 +72,7 @@ jobs:
         run: |
           set -euo pipefail
           docker compose run --rm db-tools node dist/db/provision-runtime.js
-          APP_DOMAIN=meong-mms.org docker compose -f deploy/compose.yaml -f deploy/compose.auth.yaml up -d --wait --wait-timeout 60
+          APP_DOMAIN=meong-mms.org docker compose -f deploy/compose.yaml -f deploy/compose.auth.yaml -f deploy/compose.ci.yaml up -d --wait --wait-timeout 60
           docker compose run --rm -e AUTH_TEST_URL=http://api:3000/auth db-tools node dist/auth-smoke.js
           if SEED_CONFIRM=trf-development-dummy-only docker compose run --rm db-tools node dist/db/seed.js; then
             echo 'Seed incorrectly accepted a populated database.' >&2
@@ -79,14 +91,16 @@ jobs:
           pnpm install --frozen-lockfile --filter @trf/e2e
           pnpm --filter @trf/e2e exec playwright install --with-deps chromium
           # The browser reaches the gateway as http://localhost:8080, so the API must accept that origin.
-          APP_DOMAIN=meong-mms.org APP_ORIGIN=http://localhost:8080 docker compose -f deploy/compose.yaml -f deploy/compose.auth.yaml up -d --wait --wait-timeout 60
+          APP_DOMAIN=meong-mms.org APP_ORIGIN=http://localhost:8080 docker compose -f deploy/compose.yaml -f deploy/compose.auth.yaml -f deploy/compose.ci.yaml up -d --wait --wait-timeout 60
           sudo install -m 644 deploy/secrets/dummy-accounts.json "$RUNNER_TEMP/e2e-accounts.json"
           E2E_BASE_URL=http://localhost:8080 E2E_ACCOUNTS="$RUNNER_TEMP/e2e-accounts.json" pnpm --filter @trf/e2e e2e
       - name: Go-live reset leaves an empty production database
         shell: bash
         run: |
           set -euo pipefail
-          TRF_ROOT="$PWD" TRF_BACKUPS="$RUNNER_TEMP/backups" TRF_ENV_FILE=/dev/null             TRF_OVERLAYS="-f deploy/compose.auth.yaml" APP_DOMAIN=meong-mms.org             BOOTSTRAP_ADMIN_EMAIL=admin@example.invalid sh deploy/golive-reset.sh --confirm="$(date +%Y-%m-%d)"
+          TRF_ROOT="$PWD" TRF_BACKUPS="$RUNNER_TEMP/backups" TRF_ENV_FILE=/dev/null \
+            TRF_OVERLAYS="-f deploy/compose.auth.yaml -f deploy/compose.ci.yaml" APP_DOMAIN=meong-mms.org \
+            BOOTSTRAP_ADMIN_EMAIL=admin@example.invalid sh deploy/golive-reset.sh --confirm="$(date +%Y-%m-%d)"
           q() { docker compose exec -T db psql -X -U trf_owner -d trf -Atc "$1"; }
           test "$(q "select count(*) from public.users where role='SUPER_ADMIN' and must_change_password")" = 1
           test "$(q 'select (select count(*) from public.users) + (select count(*) from public.employees) + (select count(*) from public.trfs) + (select count(*) from public.status_history)')" = 1

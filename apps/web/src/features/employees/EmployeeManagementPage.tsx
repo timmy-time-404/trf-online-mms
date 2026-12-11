@@ -1,4 +1,7 @@
 import React from 'react';
+import CreateSiteDialog from './CreateSiteDialog';
+import { normalizeIndonesianPhone, normalizeDepartment } from '@trf/shared';
+import DepartmentTransferReview, { type RoleDecisionInputs } from './DepartmentTransferReview';
 import {
   CalendarDays,
   Check,
@@ -252,6 +255,9 @@ React.FC = () => {
   ] = React.useState<
     EmployeeActionDialogState | null
   >(null);
+  const [roleDecisions,setRoleDecisions]=React.useState<RoleDecisionInputs>({});
+  const isDepartmentTransfer=formDialog?.mode==='EDIT' && !!formDialog.employee
+    && normalizeDepartment(formDialog.form.department)!==normalizeDepartment(formDialog.employee.department);
 
   const [
     credentials,
@@ -378,6 +384,7 @@ React.FC = () => {
     );
 
   const openCreateDialog = () => {
+    setRoleDecisions({});
     setFormDialog({
       mode: 'CREATE',
       employee: null,
@@ -402,6 +409,7 @@ React.FC = () => {
     employee:
       EmployeeManagementRecord,
   ) => {
+    setRoleDecisions({});
     setFormDialog({
       mode: 'EDIT',
       employee,
@@ -462,6 +470,7 @@ React.FC = () => {
     ) {
       return 'Nomor WhatsApp wajib diisi.';
     }
+    if (!normalizeIndonesianPhone(form.phone)) return 'Nomor WhatsApp tidak valid.';
 
     if (
       !form.department
@@ -523,6 +532,10 @@ React.FC = () => {
     if (validationError) {
       toast.error(validationError);
       return;
+    }
+    if (isDepartmentTransfer && (formDialog.employee?.role_accounts??[]).some(account=>
+      !roleDecisions[account.id]?.action || (roleDecisions[account.id]?.action==='KEEP' && !roleDecisions[account.id]?.remarks.trim()))) {
+      toast.error('Lengkapi keputusan setiap akun role dan alasan mempertahankan penugasan.'); return;
     }
 
     setIsSaving(true);
@@ -615,6 +628,10 @@ React.FC = () => {
             ),
           employeeId:
             employee.employee_id,
+          roleDecisions:isDepartmentTransfer ? (employee.role_accounts??[]).map(account=>({
+            userId:account.id,role:account.role,department:account.department,isActive:account.isActive,
+            action:roleDecisions[account.id]!.action as 'MOVE'|'KEEP'|'DEACTIVATE',remarks:roleDecisions[account.id]!.remarks.trim(),
+          })) : undefined,
           ...profileInput,
         });
 
@@ -780,6 +797,7 @@ React.FC = () => {
         </div>
 
         <div className="flex flex-wrap gap-2">
+          <CreateSiteDialog onCreated={() => loadData()} />
           <Button
             type="button"
             variant="outline"
@@ -822,6 +840,15 @@ React.FC = () => {
         </div>
       </div>
 
+      {!isLoading && (masterData.sites.length === 0 || masterData.departments.length === 0 || masterData.rosters.length === 0) && (
+        <div role="status" className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          Tambah Employee memerlukan master data: {[
+            masterData.sites.length === 0 ? 'SITE (gunakan tombol Tambah SITE)' : '',
+            masterData.departments.length === 0 ? 'department (hubungi pengelola master data)' : '',
+            masterData.rosters.length === 0 ? 'roster (hubungi pengelola master data)' : '',
+          ].filter(Boolean).join(', ')}.
+        </div>
+      )}
       <div className="grid gap-4 sm:grid-cols-3">
         <Card>
           <CardContent className="flex items-center gap-4 p-5">
@@ -1553,6 +1580,8 @@ React.FC = () => {
                 </div>
               </div>
 
+              {isDepartmentTransfer && <DepartmentTransferReview accounts={formDialog.employee?.role_accounts??[]}
+                decisions={roleDecisions} onChange={setRoleDecisions} disabled={isSaving} />}
               <div className="rounded-lg border bg-blue-50/40 p-4">
                 <div className="mb-4 flex items-center gap-2">
                   <CalendarDays className="h-4 w-4 text-blue-600" />

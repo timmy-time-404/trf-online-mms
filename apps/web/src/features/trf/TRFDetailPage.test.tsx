@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 const { deleteTRF, getTRFById, navigate, fetchAllData, route } = vi.hoisted(() => ({
   deleteTRF: vi.fn(), getTRFById: vi.fn(), navigate: vi.fn(), fetchAllData: vi.fn(), route:{id:'draft-1'},
 }));
-vi.mock('@/api/client', () => ({ apiRequest: vi.fn().mockResolvedValue({ id: 'draft-1', trfNumber: 'TRF-1', status: 'DRAFT' }) }));
+vi.mock('@/api/client', async (original) => ({ ...await original<typeof import('@/api/client')>(), apiRequest: vi.fn().mockResolvedValue({ id: 'draft-1', trfNumber: 'TRF-1', status: 'DRAFT' }) }));
 vi.mock('@/store', () => ({ useTRFStore: () => ({ deleteTRF, getTRFById, fetchAllData }), useAuthStore: () => ({currentUser:{employeeId:'employee'}}) }));
 vi.mock('react-router-dom', () => ({ useParams: () => route, useNavigate: () => navigate }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -19,6 +19,7 @@ vi.mock('@/components/common/ConfirmDialog', () => ({
 }));
 import TRFDetailPage from './TRFDetailPage';
 import { apiRequest } from '@/api/client';
+import { ApiError } from '@/api/client';
 
 let container: HTMLDivElement;
 let root: Root;
@@ -68,4 +69,18 @@ it('does not show actions for the previous record while the new route is loading
   await act(async () => root.render(<TRFDetailPage />));
   expect(container.textContent).toContain('Memuat TRF...');
   expect(container.textContent).not.toContain('Delete');
+});
+
+it('distinguishes a server failure from a missing record and lets the user retry', async () => {
+  route.id = 'unavailable-trf';
+  vi.mocked(apiRequest).mockRejectedValueOnce(new ApiError(503, 'Server unavailable'));
+  await act(async () => root.render(<TRFDetailPage />));
+  expect(container.textContent).not.toContain('TRF tidak ditemukan');
+  expect(container.textContent).toContain('TRF gagal dimuat');
+  const retry = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Coba lagi');
+  expect(retry).toBeDefined();
+  vi.mocked(apiRequest).mockResolvedValueOnce({ id: route.id, trfNumber: 'TRF-RETRY', status: 'DRAFT' });
+  await act(async () => retry!.click());
+  expect(container.textContent).toContain('Delete');
+  expect(container.textContent).not.toContain('TRF gagal dimuat');
 });

@@ -21,15 +21,19 @@ describe('api skeleton', () => {
     const app = createApp(database);
     expect((await app.request('/health')).status).toBe(200);
     expect((await app.request('/health/ready')).status).toBe(200);
-    expect(queries).toHaveLength(4);
-    expect(queries[1]).toContain('public.users');
-    expect(queries[2]).toContain('public.app_sessions');
-    expect(queries[3]).toContain('public.trfs');
+    const schemaChecks=queries.join('\n');
+    for (const required of ['public.users','public.app_sessions','public.trfs','created_by_user_id','public.employee_management_audit'])
+      expect(schemaChecks).toContain(required);
   });
 
-  it.each(['permission denied for table trfs', 'relation public.trfs does not exist'])(
-    'keeps liveness up while readiness rejects %s', async (message) => {
-    const database = ((parts: TemplateStringsArray) => parts.join('').includes('public.trfs')
+  it.each([
+    ['public.trfs','permission denied for table trfs'],
+    ['public.trfs','relation public.trfs does not exist'],
+    ['public.employee_management_audit','permission denied for table employee_management_audit'],
+    ['created_by_user_id','column created_by_user_id does not exist'],
+  ])(
+    'keeps liveness up while readiness rejects %s: %s', async (target,message) => {
+    const database = ((parts: TemplateStringsArray) => parts.join('').includes(target)
       ? Promise.reject(new Error(message))
       : Promise.resolve([])) as unknown as Database;
     const app = createApp(database);

@@ -5,7 +5,7 @@ import { verify } from '@node-rs/argon2';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
-import { USER_ROLES, type UserRole } from '@trf/shared';
+import { USER_ROLES, businessDate, businessWeekStart, type UserRole } from '@trf/shared';
 import { openDatabase } from './db/connection.ts';
 import { createApp } from './app.ts';
 import { createUsersService } from './modules/users/service.ts';
@@ -61,6 +61,18 @@ try {
     return response;
   };
   const body = { username: randomUUID(), email: 'managed@example.invalid', role: 'HR' };
+  await expectStatus(request(null,'/locations','POST',{name:'Test Site',code:'SITE-TEST'}),401);
+  for (const role of USER_ROLES) {
+    const response = await expectStatus(request(role,'/locations','POST',{name:`Site ${role}`,code:`SITE-${role}`}),
+      role === 'HR' || role === 'SUPER_ADMIN' ? 201 : 403);
+    if (response.status === 201) {
+      const site = await response.json() as {id:string;type:string}; locations.push(site.id);
+      assert.equal(site.type,'SITE');
+    }
+  }
+  await expectStatus(request('HR','/locations','POST',{name:'Duplicate',code:' site-hr '}),409);
+  await expectStatus(request('HR','/locations','POST',{name:' ',code:'EMPTY'}),400);
+  await expectStatus(request('HR','/locations','POST',{name:'Wrong type',code:'OTHER',type:'AIRPORT'}),400);
   const managed = await (await expectStatus(request('SUPER_ADMIN', '/users', 'POST', body), 201)).json() as {
     user: { id: string; mustChangePassword: boolean }; temporaryPassword: string;
   };
@@ -171,9 +183,7 @@ try {
   const inactiveLocation = randomUUID(); locations.push(inactiveLocation);
   await admin`insert into public.locations(id,name,type,is_active) values (${inactiveLocation},'WP3 Inactive','OTHER',false)`;
   assert.equal((await (await expectStatus(request('EMPLOYEE', '/locations?keyword=Inactive&type=OTHER'), 200)).json() as unknown[]).length, 1);
-  const today = new Date().toISOString().slice(0,10), monday = new Date();
-  monday.setUTCDate(monday.getUTCDate() + (monday.getUTCDay() === 0 ? -6 : 1 - monday.getUTCDay()));
-  const weekStart = monday.toISOString().slice(0,10);
+  const today = businessDate(), weekStart = businessWeekStart();
   const createdTRF = await (await expectStatus(request('EMPLOYEE', '/trfs', 'POST', {
     employeeId: owner, travelPurpose: 'TRAINING', startDate: today, endDate: today, purposeRemarks: 'API fixture', lateSubmissionReason: 'Integration fixture',
     travelArrangements: [{ id: 'route-1', travelType: 'TRAVEL_IN', arrangementType: 'BY_SITE_SERVICE',
@@ -190,7 +200,7 @@ try {
   for (const role of USER_ROLES) {
     const total = role === 'EMPLOYEE' ? 1 : role === 'ADMIN_DEPT' || role === 'HOD' ? 3 : 4;
     const stats = await (await expectStatus(request(role, '/dashboard/stats?userId=' + managed.user.id), 200)).json();
-    assert.deepEqual(stats, { totalTravelIn: total, totalTravelOut: total, siteEntry: 0, onSiteActive: total, daysInSite: 2*total });
+    assert.deepEqual(stats, { totalTravelIn: total, totalTravelOut: total, siteEntry: 0, onSiteActive: 0, daysInSite: 0 },'TRFs do not prove physical presence');
     const weekly = await (await expectStatus(request(role, '/dashboard/weekly?weekStart=' + weekStart), 200)).json() as { travelIn: number; travelOut: number }[];
     const weeklyTotal = role === 'EMPLOYEE' ? 1 : role === 'ADMIN_DEPT' || role === 'HOD' ? 4 : 5;
     assert.equal(weekly[0]?.travelIn, weeklyTotal); assert.equal(weekly[0]?.travelOut, weeklyTotal);
@@ -213,11 +223,35 @@ try {
   assert.ok([200,401].includes(raced[0]!.status)); assert.equal(raced[1]!.status, 200); checks += 2;
   const [liveSessions] = await admin`select count(*)::int as total from public.app_sessions where user_id=${managed.user.id} and revoked_at is null`;
   assert.equal(liveSessions?.total, 0);
+  const [presencePattern]=await admin`insert into public.roster_patterns(code,name,site_weeks,leave_weeks) values ('8:2','Presence fixture',8,2) returning id`;
+  for (const [employeeId,status,daysAgo] of [[owner,'ON_SITE',3],[colleague,'TRAVEL_OUT_PENDING',2],[other,'ON_SITE',5]] as const) {
+    const [assignment]=await admin`insert into public.employee_roster_assignments(employee_id,roster_pattern_id,effective_from,source_type,source_reference)
+      values (${employeeId},${presencePattern!.id},${today}::date-10,'INITIAL_IMPORT',${'PRESENCE:'+employeeId}) returning id`;
+    await admin`insert into public.employee_site_cycles(employee_id,roster_assignment_id,cycle_number,planned_site_in,planned_site_out,
+      planned_leave_start,planned_leave_end,actual_site_in,actual_site_out,status,source_type,source_reference)
+      values (${employeeId},${assignment!.id},1,${today}::date-10,${today}::date+46,${today}::date+46,${today}::date+59,
+        ${today}::date-${daysAgo}::int,null,${status},'BASELINE_MANIFEST',${'PRESENCE:'+employeeId})`;
+  }
+  for (const role of USER_ROLES) {
+    const actual=await (await expectStatus(request(role,'/dashboard/stats'),200)).json() as {onSiteActive:number;daysInSite:number};
+    const scoped=role==='ADMIN_DEPT'||role==='HOD';
+    assert.equal(actual.onSiteActive,role==='EMPLOYEE'?1:scoped?2:3); assert.equal(actual.daysInSite,role==='EMPLOYEE'?3:scoped?5:10);
+  }
+  await admin`update public.employees set is_active=false where id=${other}`;
+  assert.equal((await (await expectStatus(request('HR','/dashboard/stats'),200)).json() as {onSiteActive:number}).onSiteActive,2);
+  await admin`update public.employees set is_active=true where id=${other}`;
+  await admin`update public.employee_site_cycles set actual_site_out=${today}::date,status='ON_LEAVE' where employee_id=${other}`;
+  assert.equal((await (await expectStatus(request('HR','/dashboard/stats'),200)).json() as {onSiteActive:number}).onSiteActive,2);
   const adminId = roleUsers.get('SUPER_ADMIN')!;
   const [auditBefore] = await admin`select count(*)::int as total from public.admin_audit where entity_id=${adminId}`;
   await expectStatus(request('SUPER_ADMIN', '/users/' + adminId + '/deactivate', 'POST'), 409);
   await expectStatus(request('SUPER_ADMIN', '/users/' + adminId, 'DELETE'), 409);
   await expectStatus(request('SUPER_ADMIN', '/users/' + adminId, 'PUT', { role: 'HR' }), 409);
+  const inactiveIdentity = await employee('HRMD');
+  const [inactiveEmployee] = await admin`update public.employees set is_active=false where id=${inactiveIdentity} returning employee_code`;
+  await expectStatus(request('SUPER_ADMIN', '/users/' + adminId, 'PUT', { username: `${inactiveEmployee!.employee_code}.super_admin` }), 409);
+  const [unchangedIdentity] = await admin`select username from public.users where id=${adminId}`;
+  assert.equal(unchangedIdentity?.username, adminId, 'rejected identity patch is rolled back');
   const [adminAfter] = await admin`select role,is_active from public.users where id=${adminId}`;
   assert.equal(adminAfter?.role, 'SUPER_ADMIN'); assert.equal(adminAfter?.is_active, true);
   const [auditAfter] = await admin`select count(*)::int as total from public.admin_audit where entity_id=${adminId}`;
@@ -253,7 +287,11 @@ try {
     await admin`delete from public.app_login_attempts where user_id in ${admin(users)}`;
     await admin`delete from public.users where id in ${admin(users)}`;
   }
-  if (employees.length) await admin`delete from public.employees where id in ${admin(employees)}`;
+  if (employees.length) {
+    await admin`delete from public.employee_site_cycles where employee_id in ${admin(employees)}`;
+    await admin`delete from public.employee_roster_assignments where employee_id in ${admin(employees)}`;
+    await admin`delete from public.employees where id in ${admin(employees)}`;
+  }
   if (hotels.length) await admin`delete from public.hotels where id in ${admin(hotels)}`;
   if (references.length) await admin`delete from public.reference_master where id in ${admin(references)}`;
   if (locations.length) await admin`delete from public.locations where id in ${admin(locations)}`;
