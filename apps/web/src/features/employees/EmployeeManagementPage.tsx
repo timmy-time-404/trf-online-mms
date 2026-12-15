@@ -85,6 +85,7 @@ interface EmployeeFormState {
 
 interface EmployeeFormDialogState {
   mode: EmployeeFormMode;
+  editSchedule: boolean;
   employee: EmployeeManagementRecord | null;
   form: EmployeeFormState;
 }
@@ -192,9 +193,7 @@ const createFormForRecord = (
   siteLocationId:
     record.site_location_id ?? '',
   plannedD1:
-    record.planned_site_in ??
-    record.roster_effective_from ??
-    '',
+    record.planned_site_in ?? '',
 });
 
 const EmployeeManagementPage:
@@ -387,6 +386,7 @@ React.FC = () => {
     setRoleDecisions({});
     setFormDialog({
       mode: 'CREATE',
+      editSchedule: true,
       employee: null,
       form: {
         ...EMPTY_FORM,
@@ -412,6 +412,7 @@ React.FC = () => {
     setRoleDecisions({});
     setFormDialog({
       mode: 'EDIT',
+      editSchedule: false,
       employee,
       form:
         createFormForRecord(
@@ -487,6 +488,8 @@ React.FC = () => {
     if (!form.joinDate) {
       return 'Date of Hire wajib diisi.';
     }
+
+    if (state.mode==='EDIT' && !state.editSchedule) return null;
 
     if (
       !form.rosterCode
@@ -569,7 +572,8 @@ React.FC = () => {
         pointOfHire:
           formDialog.form
             .pointOfHire.trim(),
-
+      };
+      const scheduleInput = {
         rosterCode:
           formDialog.form.rosterCode,
         siteLocationId:
@@ -595,6 +599,7 @@ React.FC = () => {
               formDialog.form
                 .employeeCode,
             ...profileInput,
+            ...scheduleInput,
           });
 
         setFormDialog(null);
@@ -633,6 +638,7 @@ React.FC = () => {
             action:roleDecisions[account.id]!.action as 'MOVE'|'KEEP'|'DEACTIVATE',remarks:roleDecisions[account.id]!.remarks.trim(),
           })) : undefined,
           ...profileInput,
+          ...(formDialog.editSchedule ? scheduleInput : {}),
         });
 
         setFormDialog(null);
@@ -1600,11 +1606,18 @@ React.FC = () => {
                   <CalendarDays className="h-4 w-4 text-blue-600" />
 
                   <h3 className="font-medium text-gray-900">
-                    Mandatory Roster
-                    and Planned Cycle
+                    {formDialog.mode==='CREATE' ? 'Mandatory Roster and Planned Cycle' : 'Roster dan rencana cycle'}
                   </h3>
                 </div>
 
+                {formDialog.mode==='EDIT' && <div className="mb-4 space-y-2">
+                  <label className="flex items-center gap-2 text-sm font-medium">
+                    <input type="checkbox" checked={formDialog.editSchedule} disabled={!formDialog.employee?.schedule_editable}
+                      onChange={event=>setFormDialog(current=>current ? {...current,editSchedule:event.target.checked} : current)} />
+                    Ubah roster, SITE, dan Planned D1
+                  </label>
+                  <p className="text-sm text-gray-600">Profil dapat disimpan tanpa mengubah jadwal. Aktifkan perubahan jadwal setelah SITE dan tanggal rencana dikonfirmasi.</p>
+                </div>}
                 {formDialog.mode ===
                   'EDIT' &&
                   formDialog.employee &&
@@ -1620,7 +1633,7 @@ React.FC = () => {
                     </div>
                   )}
 
-                <div className="grid gap-4 md:grid-cols-3">
+                <fieldset disabled={formDialog.mode==='EDIT' && !formDialog.editSchedule} className="grid gap-4 md:grid-cols-3">
                   <div className="space-y-2">
                     <Label htmlFor="employee-roster">
                       Roster *
@@ -1743,15 +1756,11 @@ React.FC = () => {
                       }
                     />
                   </div>
-                </div>
+                </fieldset>
 
                 <p className="mt-3 text-xs text-gray-600">
-                  Setiap employee baru
-                  dibuat sebagai
-                  PLANNED. Actual Site In
-                  tetap harus dikonfirmasi
-                  terpisah. OS tidak
-                  dibuat pada proses ini.
+                  {formDialog.mode==='CREATE' ? 'Employee baru dibuat sebagai PLANNED. ' : 'Perubahan jadwal hanya disimpan jika dipilih. '}
+                  Actual Site In harus dikonfirmasi terpisah. OS tidak dibuat pada proses ini.
                 </p>
               </div>
 

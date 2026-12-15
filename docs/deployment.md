@@ -60,6 +60,10 @@ Migrasi `0024_stable_account_employee` mengisi relasi `users.account_employee_id
 
 Migrasi `0030_independent_recall_review` menyatukan pemeriksaan PIC independen TRF/Early Recall dan melindungi transisi positif dari pemanggilan fungsi SQL langsung. API baru memerlukan fungsi ini beserta izin EXECUTE runtime; `/health/ready` menolak versi skema/izin yang belum sesuai. Jalankan migrasi sebelum startup API pada deployment yang disetujui. Migrasi tidak mengubah transaksi lama; Early Recall yang pernah diproses PIC sendiri memerlukan peninjauan operasional tersendiri.
 
+### Edit profil Employee tanpa cycle
+
+Migrasi `0032_employee_profile_without_schedule` memungkinkan edit profil tanpa membuat atau mengubah cycle. API update yang tidak mengirim ketiga field `rosterCode`, `siteLocationId`, `plannedD1` mempertahankan jadwal; pengiriman salah satu field memerlukan ketiganya lengkap. UI edit memilih profil sebagai default dan menyediakan pilihan eksplisit untuk mengubah jadwal. Create tetap membutuhkan jadwal lengkap. Terapkan migrasi sebelum API/UI versi ini pada deployment yang disetujui. Migrasi hanya mengganti definisi fungsi, tanpa perubahan data Employee atau jadwal lama.
+
 ### Transisi username Employee lama
 
 Migrasi `0031_employee_login_allocator` membagikan aturan nama yang sama antara onboarding dan alat transisi; migrasi tidak mengganti akun lama. Alat operator `node dist/db/transition-employee-logins-cli.js` memakai koneksi database operator, bukan role API. Tentukan `LOGIN_TRANSITION_IDS_FILE` berupa daftar Employee ID satu per baris dan `LOGIN_TRANSITION_ACTOR` berupa username SUPER_ADMIN aktif yang sudah mengganti password awal. Daftar eksplisit hanya boleh berisi akun primer Employee aktif dengan username bawaan Employee ID, password awal belum diganti, dan tanpa histori sesi atau login sukses. Akun yang sudah digunakan memerlukan rencana komunikasi tersendiri.

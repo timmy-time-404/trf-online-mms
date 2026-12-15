@@ -17,10 +17,10 @@ const profile = z.object({
   phone: text.max(30).refine((v) => normalizeIndonesianPhone(v) !== null, 'Nomor WhatsApp tidak valid.')
     .transform((v) => normalizeIndonesianPhone(v)!), department: text.max(200),
   section: optionalText, jobTitle: text.max(200), joinDate: date, pointOfHire: optionalText,
-  rosterCode: z.enum(['4:2', '5:2', '6:2', '8:2', '10:2']), siteLocationId: z.uuid(), plannedD1: date,
   // Kept on record only; the first password is the employee ID (owner decision 2026-12-07, replaces Q3b).
   birthDate: date.optional(),
 });
+const schedule = z.object({rosterCode:z.enum(['4:2','5:2','6:2','8:2','10:2']),siteLocationId:z.uuid(),plannedD1:date});
 export function createEmployeeManagementRoutes(db: Database, origin: string) {
   const app = protectedRoutes(db, origin, ['HR', 'SUPER_ADMIN']);
   app.post('/', async (c) => {
@@ -72,8 +72,12 @@ export function createEmployeeManagementRoutes(db: Database, origin: string) {
         birthDate = p.birthDate;
         Object.assign(args, { p_employee_name: p.employeeName, p_employee_type: p.employeeType, p_email: p.email,
           p_phone: p.phone, p_department: p.department, p_section: p.section, p_job_title: p.jobTitle,
-          p_join_date: p.joinDate, p_point_of_hire: p.pointOfHire, p_roster_code: p.rosterCode,
-          p_site_location_id: p.siteLocationId, p_planned_d1: p.plannedD1 });
+          p_join_date: p.joinDate, p_point_of_hire: p.pointOfHire, p_roster_code:null,
+          p_site_location_id:null, p_planned_d1:null });
+        if (action==='create' || ['rosterCode','siteLocationId','plannedD1'].some(key=>Object.hasOwn(body,key))) {
+          const planning=parse(schedule,body);
+          Object.assign(args,{p_roster_code:planning.rosterCode,p_site_location_id:planning.siteLocationId,p_planned_d1:planning.plannedD1});
+        }
       }
       if (action === 'create') args.p_employee_code = parse(text.regex(/^\d{7}$/), body.employeeCode);
       else args.p_employee_id = parse(z.uuid(), body.employeeId);

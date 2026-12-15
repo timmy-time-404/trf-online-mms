@@ -128,15 +128,15 @@ export interface EmployeeManagementProfileInput {
   birthDate?: string;
   pointOfHire?: string;
 
-  rosterCode: string;
-  siteLocationId: string;
-  plannedD1: string;
 }
 
 export interface CreateEmployeeOnboardingInput
   extends EmployeeManagementProfileInput {
   operationKey: string;
   employeeCode: string;
+  rosterCode: string;
+  siteLocationId: string;
+  plannedD1: string;
 }
 
 export interface UpdateEmployeeManagementInput
@@ -144,6 +144,9 @@ export interface UpdateEmployeeManagementInput
   operationKey: string;
   employeeId: string;
   roleDecisions?: EmployeeRoleDecision[];
+  rosterCode?: string;
+  siteLocationId?: string;
+  plannedD1?: string;
 }
 
 export interface EmployeeRoleAccount {

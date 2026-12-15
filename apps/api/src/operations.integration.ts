@@ -98,6 +98,45 @@ try {
   const profile = { employeeName:'Onboarded Employee',employeeType:'EMPLOYEE',email:'onboarded@example.invalid',phone:'082398454988',
     department:'HRMD',jobTitle:'Engineer',joinDate:'2026-01-01',birthDate:'1995-08-17',rosterCode:'8:2',siteLocationId:site.id,plannedD1:'2026-10-01' };
   const operationKey = randomUUID();
+  const [profileOnlyEmployee]=await admin`insert into public.employees(employee_code,employee_name,employee_type,email,phone,department,job_title,join_date)
+    values ('8920001','Imported Profile','EMPLOYEE','profile-only@example.invalid','6281234567890','HRMD','Engineer','2026-01-01') returning id`;
+  const [profileOnlyUser]=await admin`insert into public.users(username,email,role,employee_id,department,password_hash,is_active,must_change_password)
+    values ('profile.only','profile-only@example.invalid','EMPLOYEE',${profileOnlyEmployee!.id},'HRMD',${await hash('8920001')},true,true) returning id,password_hash`;
+  await admin`update public.employees set user_id=${profileOnlyUser!.id} where id=${profileOnlyEmployee!.id}`;
+  await admin`insert into public.employee_roster_assignments(employee_id,roster_pattern_id,effective_from,source_type,source_reference)
+    select ${profileOnlyEmployee!.id},id,'2026-01-01','INITIAL_IMPORT','PROFILE-ONLY-FIXTURE' from public.roster_patterns where code='8:2'`;
+  const profileWithoutSchedule:Partial<typeof profile>={...profile,email:'profile-only@example.invalid',phone:'081234567890'};
+  delete profileWithoutSchedule.rosterCode;delete profileWithoutSchedule.siteLocationId;delete profileWithoutSchedule.plannedD1;
+  const initialAssignment=await admin`select * from public.employee_roster_assignments where employee_id=${profileOnlyEmployee!.id}`;
+  for(const role of ['HR','SUPER_ADMIN'] as const) {
+    const changed=await invoke(role,'/employee-management',{action:'update',...profileWithoutSchedule,employeeId:profileOnlyEmployee!.id,
+      jobTitle:`Updated by ${role}`,operationKey:randomUUID()});
+    assert.equal((changed.result as {site_cycle:unknown}).site_cycle,null);
+    assert.deepEqual(await admin`select * from public.employee_roster_assignments where employee_id=${profileOnlyEmployee!.id}`,initialAssignment);
+    assert.equal((await admin`select count(*)::int as n from public.employee_site_cycles where employee_id=${profileOnlyEmployee!.id}`)[0]!.n,0);
+    assert.equal((await admin`select password_hash from public.users where id=${profileOnlyUser!.id}`)[0]!.password_hash,profileOnlyUser!.password_hash);
+  }
+  const incompleteUpdate={action:'update',...profileWithoutSchedule,employeeId:profileOnlyEmployee!.id,operationKey:randomUUID()};
+  for(const partial of [{rosterCode:'8:2'},{siteLocationId:site.id},{plannedD1:'2026-10-01'}])
+    await invoke('HR','/employee-management',{...incompleteUpdate,...partial},400);
+  await invoke('EMPLOYEE','/employee-management',incompleteUpdate,403);
+  await invoke('HR','/employee-management',{action:'create',...profileWithoutSchedule,employeeCode:'8920002',operationKey:randomUUID()},400);
+  const collisionKey=randomUUID();
+  await admin`insert into public.employee_management_audit(operation_key,action,employee_id,employee_code_snapshot,actor_user_id,after_data)
+    values (${collisionKey},'CREATE',${profileOnlyEmployee!.id},'8920001',${userIds.get('HR')!},'{}'::jsonb)`;
+  await invoke('HR','/employee-management',{...incompleteUpdate,employeeName:'Must roll back',operationKey:collisionKey},409);
+  assert.notEqual((await admin`select employee_name from public.employees where id=${profileOnlyEmployee!.id}`)[0]!.employee_name,'Must roll back');
+  const planned=await invoke('HR','/employee-management',{...incompleteUpdate,rosterCode:'8:2',siteLocationId:site.id,plannedD1:'2026-10-01'});
+  assert.equal((planned.result as {site_cycle:{status:string}}).site_cycle.status,'PLANNED');
+  const plannedCycleBefore=await admin`select * from public.employee_site_cycles where employee_id=${profileOnlyEmployee!.id}`;
+  const plannedAssignmentBefore=await admin`select * from public.employee_roster_assignments where employee_id=${profileOnlyEmployee!.id}`;
+  const replayKey=randomUUID();
+  const profileEdit={...incompleteUpdate,jobTitle:'Profile after plan',operationKey:replayKey};
+  await invoke('HR','/employee-management',profileEdit);
+  await invoke('HR','/employee-management',profileEdit);
+  assert.deepEqual(await admin`select * from public.employee_site_cycles where employee_id=${profileOnlyEmployee!.id}`,plannedCycleBefore);
+  assert.deepEqual(await admin`select * from public.employee_roster_assignments where employee_id=${profileOnlyEmployee!.id}`,plannedAssignmentBefore);
+  assert.equal((await admin`select count(*)::int as n from public.employee_management_audit where operation_key=${replayKey}`)[0]!.n,1);
   for (const role of ['HR', 'SUPER_ADMIN'] as const) {
     await invoke(role,'/employee-management',{action:'create',...profile,phone:'WA: 081200000001',employeeCode:'INVALID-PHONE',operationKey:randomUUID()},400);
   }
@@ -350,7 +389,8 @@ try {
     await admin`insert into public.app_sessions(user_id,token_hash,expires_at) values
       (${account!.id},${createHash('sha256').update(randomBytes(32)).digest('hex')},now()+interval '30 minutes')`;
   }
-  const transferBody = {action:'update',...profile,department:'Transfer Dept',employeeId:transferred.employee.id,operationKey:randomUUID()};
+  const transferBody = {action:'update',...profile,rosterCode:undefined,siteLocationId:undefined,plannedD1:undefined,
+    department:'Transfer Dept',employeeId:transferred.employee.id,operationKey:randomUUID()};
   await invoke('HR','/employee-management',transferBody,400);
   await invoke('HR','/employee-management',{...transferBody,roleDecisions:transferAccounts.map(a=>({...a,remarks:''}))},400);
   await invoke('HR','/employee-management',{...transferBody,roleDecisions:transferAccounts.map(a=>({...a,department:'Stale department'}))},409);
@@ -421,9 +461,11 @@ try {
     await check(asOwner('/auth/phone-verification/confirm',{ code: sent!.code }),200);
     await check(asOwner('/trfs'),200);
     // A changed number needs a new code; the confirmed one counts again once it is back.
-    await admin`update public.employees set phone='081311112222' where id=${result.employee.id}`;
+    await invoke('HR','/employee-management',{action:'update',...profileWithoutSchedule,email:profile.email,phone:'081311112222',
+      employeeId:result.employee.id,operationKey:randomUUID()});
     await check(asOwner('/trfs'),403);
-    await admin`update public.employees set phone='082398454988' where id=${result.employee.id}`;
+    await invoke('HR','/employee-management',{action:'update',...profileWithoutSchedule,email:profile.email,phone:'082398454988',
+      employeeId:result.employee.id,operationKey:randomUUID()});
     await check(asOwner('/trfs'),200);
   } finally {
     delete process.env.PHONE_VERIFICATION;
