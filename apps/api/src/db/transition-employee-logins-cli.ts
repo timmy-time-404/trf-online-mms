@@ -16,7 +16,7 @@ try {
   await db.begin(async tx => {
     await tx`set local lock_timeout='5s'`;
     await tx`set local statement_timeout='30s'`;
-    plan = await transitionEmployeeLogins(tx,actor,codes);
+    plan = await transitionEmployeeLogins(tx,actor,codes,{host:process.env.DB_HOST!,port:Number(process.env.DB_PORT ?? 5432)});
     if (apply && plan.digest!==expectedDigest) throw new Error('Preview berubah. Buat dan tinjau preview baru sebelum apply.');
     if (!apply) throw new PreviewRollback();
   });

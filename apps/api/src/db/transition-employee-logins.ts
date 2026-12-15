@@ -3,11 +3,14 @@ import type postgres from 'postgres';
 import { lockAdminAvailability } from '../modules/users/adminGuard.ts';
 
 export interface LoginChange { userId: string; employeeId: string; employeeCode: string; previousUsername: string; username: string }
-export interface LoginTransition { database: string; actorId: string; changes: LoginChange[]; digest: string }
+export interface LoginTransition {
+  database: string; target: { host: string; port: number; clusterId: string; databaseOid: string };
+  actorId: string; changes: LoginChange[]; digest: string;
+}
 
 /** Caller commits only an explicitly reviewed plan; a preview must roll back this transaction. */
 export async function transitionEmployeeLogins(tx: postgres.TransactionSql, actorUsername: string,
-  employeeCodes: string[]): Promise<LoginTransition> {
+  employeeCodes: string[], endpoint: {host: string; port: number}): Promise<LoginTransition> {
   if (!employeeCodes.length || new Set(employeeCodes).size !== employeeCodes.length
     || employeeCodes.some(code => !/^\d{7}$/.test(code))) throw new Error('Pilih Employee ID unik yang masing-masing tepat 7 digit.');
   await lockAdminAvailability(tx);
@@ -39,11 +42,14 @@ export async function transitionEmployeeLogins(tx: postgres.TransactionSql, acto
       previousUsername: String(user.username), username: String(allocated!.username) };
     await tx`update public.users set username=${change.username} where id=${user.id}`;
     await tx`insert into public.admin_audit(actor_user_id,entity,entity_id,action,before_data,after_data)
-      values (${actor.id},'USER',${user.id},'UPDATE',${tx.json({username:change.previousUsername})},
-        ${tx.json({username:change.username,source:'EMPLOYEE_LOGIN_TRANSITION'})})`;
+      values (${actor.id},'USER',${user.id},'UPDATE',${JSON.stringify({username:change.previousUsername})}::jsonb,
+        ${JSON.stringify({username:change.username,source:'EMPLOYEE_LOGIN_TRANSITION'})}::jsonb)`;
     changes.push(change);
   }
-  const [database] = await tx`select current_database() as name`;
-  const plan = { database: String(database!.name), actorId: String(actor.id), changes };
+  // A cloned database can retain user IDs and its name; bind approval to the actual cluster and connection too.
+  const [database] = await tx`select current_database() as name,system_identifier::text as cluster_id,
+    (select oid::text from pg_database where datname=current_database()) as database_oid from pg_control_system()`;
+  const target = { ...endpoint, clusterId: String(database!.cluster_id), databaseOid: String(database!.database_oid) };
+  const plan = { database: String(database!.name), target, actorId: String(actor.id), changes };
   return { ...plan, digest: createHash('sha256').update(JSON.stringify(plan)).digest('hex') };
 }

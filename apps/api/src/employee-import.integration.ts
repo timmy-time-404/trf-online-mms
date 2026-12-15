@@ -7,6 +7,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { businessDate } from '@trf/shared';
 import { openDatabase } from './db/connection.ts';
+import { transitionEmployeeLogins, type LoginTransition } from './db/transition-employee-logins.ts';
 
 const db = openDatabase();
 const folder = await mkdtemp(resolve(tmpdir(), 'trf-source-import-'));
@@ -91,6 +92,20 @@ try {
   check((await db`select username from users where id=${user!.id}`)[0]!.username==='9000001');
   check(Number((await db`select count(*) as n from admin_audit`)[0]!.n)===0);
   assert.equal(JSON.parse(transition().stdout).digest,plan.digest,'preview is deterministic');
+  class PlanRollback extends Error { constructor(readonly plan:LoginTransition) { super('Preview rollback'); } }
+  let otherTarget:LoginTransition | undefined;
+  try {
+    await db.begin(async tx => {
+      const preview = await transitionEmployeeLogins(tx,'source_admin',['9000001'],{host:'other-environment.invalid',port:Number(process.env.DB_PORT ?? 5432)});
+      throw new PlanRollback(preview);
+    });
+  } catch(error) { if (!(error instanceof PlanRollback)) throw error; otherTarget=error.plan; }
+  assert.ok(otherTarget?.target.clusterId && otherTarget.target.databaseOid);
+  assert.notEqual(otherTarget.digest,plan.digest,'target identity participates in approval digest');
+  const wrongTarget=transition(true,otherTarget.digest);
+  assert.notEqual(wrongTarget.status,0,'a different connection target cannot reuse the reviewed digest');
+  assert.match(wrongTarget.stderr,/Preview berubah/);
+  check((await db`select username from users where id=${user!.id}`)[0]!.username==='9000001');
   await writeFile(idsFile,'9000001\n9999999\n');
   assert.notEqual(transition().status,0,'a missing employee aborts the complete selection');
   await writeFile(idsFile,'9000001\n9000001\n');
