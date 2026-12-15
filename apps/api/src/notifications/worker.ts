@@ -1,4 +1,5 @@
 import type { Database } from '../http.ts';
+import { phoneCodeDeliverable } from '../modules/phone-verification/routes.ts';
 import { normalizeIndonesianPhone, renderOutbox, type OutboxRow, type OutgoingMessage } from './render.ts';
 
 export type SendWhatsApp = (target: string, message: OutgoingMessage) => Promise<void>;
@@ -62,6 +63,11 @@ export async function deliverDue(db: Database, options: WorkerOptions) {
       continue;
     }
     try {
+      if (row.template_key === 'PHONE_VERIFICATION' && !await phoneCodeDeliverable(db, row.payload, target!)) {
+        await db`update public.notification_outbox set status='SKIPPED',last_error='Kode verifikasi sudah tidak berlaku. Minta kode baru.' where id=${row.id}`;
+        summary.skipped++;
+        continue;
+      }
       const [trf] = row.trf_id ? await db<{ ga_documents: Record<string, unknown> | null }[]>`
         select ga_documents from public.trfs where id=${row.trf_id}` : [];
       for (const message of renderOutbox(row, trf?.ga_documents ?? null, documentLink)) await send(target!, message);

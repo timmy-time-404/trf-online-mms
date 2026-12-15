@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizePhone, parseCsv, rosterForGrade, roleUsername, validateImport } from './employee-import.ts';
+import { normalizePhone, parseCsv, parseSourceStatus, rosterForGrade, roleUsername, validateImport } from './employee-import.ts';
 
 const header = 'employee_id,employee_name,department,position_title,first_join_date,phone,point_of_hire,email,section,grade_interval,app_role';
 const line = (overrides: Record<string, string> = {}) => {
@@ -10,6 +10,48 @@ const line = (overrides: Record<string, string> = {}) => {
 };
 
 describe('employee import', () => {
+  it('keeps daily source codes, travel aliases and estimates distinct from operational attendance', () => {
+    expect(parseSourceStatus('D23')).toEqual({ code: 'D', dayNumber: 23, estimated: false });
+    expect(parseSourceStatus('D7 (estimasi)')).toEqual({ code: 'D', dayNumber: 7, estimated: true });
+    expect(['TRO1', 'TRI2', 'FB', 'OS', 'AL', 'BT'].map(value => parseSourceStatus(value).code)).toEqual(['TO', 'TI', 'FB', 'OS', 'AL', 'BT']);
+    expect(parseSourceStatus('unconfirmed')).toEqual({ code: 'UNKNOWN', dayNumber: null, estimated: false });
+  });
+  it('uses the supplied roster instead of deriving it from grade', () => {
+    const result = validateImport(`${header},roster_code\n${line()},6:2`);
+    expect(result.errors).toEqual([]);
+    expect(result.rows[0]).toMatchObject({ grade: 'Officer', rosterCode: '6:2' });
+  });
+
+  it.each(['', '7:2', 'unknown'])('rejects explicit roster %j without falling back to grade', (roster) => {
+    const result = validateImport(`${header},roster_code\n${line()},${roster}`);
+    expect(result.rows).toEqual([]);
+    expect(result.errors[0]).toMatch(/roster_code/);
+  });
+
+  it('retains source information without translating estimated status into attendance', () => {
+    const result = validateImport(`${header},roster_code,company_id,supervisor_id,supervisor_name,site_location_id,Planned_D1,employee_status\n${line()},6:2,MMS,9100002,Supervisor Example,Pani,2026-12-26,D7 (estimasi)`);
+    expect(result.errors).toEqual([]);
+    expect(result.rows[0]?.source).toEqual({ companyCode: 'MMS', supervisorCode: '9100002', supervisorName: 'Supervisor Example',
+      siteName: 'Pani', plannedD1: '2026-12-26', status: 'D7 (estimasi)' });
+  });
+
+  it('rejects invalid planned dates before any import can run', () => {
+    const result = validateImport(`${header},Planned_D1\n${line()},2026-02-30`);
+    expect(result.rows).toEqual([]);
+    expect(result.errors[0]).toMatch(/Planned_D1/);
+  });
+
+  it('rejects phone text that the OTP sender cannot normalize', () => {
+    const result = validateImport(`${header}\n${line({ phone: 'WA: 081200000001' })}`);
+    expect(result.rows).toHaveLength(0);
+    expect(result.errors[0]).toMatch(/Baris 2: phone/);
+  });
+
+  it.each(['2026-13-01', '2026-00-01', '2026-02-30'])('reports invalid calendar date %s as a row error', (first_join_date) => {
+    const result = validateImport(`${header}\n${line({ first_join_date })}`);
+    expect(result.rows).toHaveLength(0);
+    expect(result.errors[0]).toMatch(/Baris 2: first_join_date/);
+  });
   it('maps every grade from the owner decision to its roster', () => {
     expect(['GM', 'Sr Manager', 'Manager', 'Asst Mgr', 'Supervisor', 'Officer', 'Non-Staff'].map(rosterForGrade))
       .toEqual(['4:2', '4:2', '4:2', '5:2', '6:2', '8:2', '10:2']);

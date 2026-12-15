@@ -2,6 +2,7 @@ import { formatPurposes } from '@/features/trf/components/travelPurposeEntries';
 import TRFNotice from '@/features/trf/components/TRFNotice';
 import { useAuthStore } from '@/store';
 import React from 'react';
+import { canEditTRF, canDeleteDraft } from '@/lib/trfPermissions';
 import { useNavigate } from 'react-router-dom';
 import {
   Table,
@@ -31,11 +32,11 @@ const TRFListTable: React.FC<TRFListTableProps> = ({
   const currentUser = useAuthStore((state)=>state.currentUser);
 
   const canEdit = (trf: TRF) => {
-    return currentUser?.employeeId===trf.employeeId && (trf.status === 'DRAFT' || trf.status === 'NEEDS_REVISION');
+    return canEditTRF(currentUser,trf);
   };
 
   const canDelete = (trf: TRF) => {
-    return currentUser?.employeeId===trf.employeeId && trf.status === 'DRAFT';
+    return canDeleteDraft(currentUser,trf);
   };
 
   const formatDate = (dateString?: string) => {

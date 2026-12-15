@@ -38,6 +38,7 @@ export type TransportationType = 'FLIGHT' | 'TRAIN' | 'CAR' | 'SHIP' | 'SELF_ARR
 // ============================================
 
 export interface User {
+  accountEmployeeId?: string;
   id: string;
   username: string;
   email: string;
@@ -182,6 +183,7 @@ export interface Notification {
 // ============================================
 
 export interface TRF {
+  createdByUserId?: string;
   version?: number;
   etag?: string;
   urgent?: boolean;

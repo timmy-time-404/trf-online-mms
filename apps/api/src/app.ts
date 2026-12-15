@@ -43,9 +43,10 @@ export const createApp = (database?: ReturnType<typeof openDatabase>, origin?: s
     try {
       const probe = async () => {
         await database`select 1`;
-        await database`select id, username, password_hash, role, is_active from public.users limit 0`;
+        await database`select id, username, password_hash, role, is_active, account_employee_id from public.users limit 0`;
         await database`select user_id, token_hash, expires_at, revoked_at from public.app_sessions limit 0`;
-        await database`select id, employee_id, status, version from public.trfs limit 0`;
+        await database`select id, employee_id, status, version, created_by_user_id from public.trfs limit 0`;
+        await database`select operation_key,action,employee_id,actor_user_id,after_data from public.employee_management_audit limit 0`;
       };
       await Promise.race([probe(), new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error('timeout')), 2000);

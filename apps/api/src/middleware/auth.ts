@@ -24,7 +24,7 @@ export const requireSession = (db: ReturnType<typeof openDatabase>, { allowTempo
     expires_at=least(now()+interval '30 minutes', s.created_at+interval '12 hours')
     from public.users u left join public.employees e on e.id=u.employee_id
       left join public.employees linked on linked.user_id=u.id
-      left join public.employees owner on u.username like owner.employee_code || '.%'
+      left join public.employees owner on owner.id=u.account_employee_id
     where s.user_id=u.id and s.token_hash=${digest} and s.revoked_at is null
       and s.expires_at>now() and s.created_at>now()-interval '12 hours' and u.is_active=true and ${employeeAccountActive(db)}
     returning u.id,u.role,u.department,coalesce(u.employee_id,linked.id) as employee_id,

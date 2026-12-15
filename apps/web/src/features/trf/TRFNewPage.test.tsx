@@ -46,6 +46,17 @@ beforeEach(() => {
 afterEach(async () => { await unmount(); vi.restoreAllMocks(); });
 
 describe('new TRF session recovery', () => {
+  it('reuses the submission key after a failed request and form recovery', async () => {
+    mocks.createTRF.mockResolvedValue(null);
+    await mount();
+    await act(async () => mocks.late!.onChange('Recover this request'));
+    await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Simpan draft')!.click());
+    const firstKey = mocks.createTRF.mock.calls[0][1];
+    expect(firstKey).toMatch(/^[0-9a-f-]{36}$/);
+    await unmount(); await mount();
+    await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Simpan draft')!.click());
+    expect(mocks.createTRF.mock.calls[1][1]).toBe(firstKey);
+  });
   it('does not save an untouched form or announce restoration after returning', async () => {
     await mount(); expect(sessionStorage.getItem(key)).toBeNull();
     await unmount(); await mount();

@@ -38,8 +38,8 @@ export const createWorkflowService = (db: ReturnType<typeof openDatabase>) => ({
   queue: async (actor: Actor) => {
     if (actor.role==='SUPER_ADMIN') {
       const users = await workflow.activeApprovers(db);
-      return (await repo.listRows(db,actor)).filter((row) => missingApprover(row.status,users,row.department))
-        .map((row) => ({...repo.trfDTO(row),blockedBy:missingApprover(row.status,users,row.department)}));
+      return (await repo.listRows(db,actor)).filter((row) => missingApprover(row.status,users,row.department,row.employee_id))
+        .map((row) => ({...repo.trfDTO(row),blockedBy:missingApprover(row.status,users,row.department,row.employee_id)}));
     }
     const status = { ADMIN_DEPT: 'SUBMITTED', HOD: 'PENDING_APPROVAL', HR: 'HOD_APPROVED',
       PM: 'HR_APPROVED', GA: 'PM_APPROVED', SUPER_ADMIN: null, EMPLOYEE: null }[actor.role];
@@ -50,6 +50,12 @@ export const createWorkflowService = (db: ReturnType<typeof openDatabase>) => ({
     const row = await repo.findRow(tx, id, true);
     if (!row) throw new HTTPException(404, { message: 'TRF tidak ditemukan.' });
     if (!canSeeTRF(actor, row)) throw new HTTPException(403, { message: 'Akses TRF ditolak.' });
+    if (['verify', 'approve', 'edit-approve', 'process'].includes(kind)) {
+      const [owner] = await tx`select coalesce(u.account_employee_id,u.employee_id,(select e.id from public.employees e where e.user_id=u.id)) as employee_id
+        from public.users u where u.id=${actor.id}`;
+      if (!owner?.employee_id) throw new HTTPException(403, { message: 'PIC akun role belum ditetapkan. Hubungi Super Admin untuk menghubungkan akun ke Employee pemiliknya.' });
+      if (owner.employee_id === row.employee_id) throw new HTTPException(403, { message: 'Pengajuan pribadi harus diproses PIC lain yang berwenang. Akun role terpisah tetap milik orang yang sama.' });
+    }
     assertVersion(row.version,expected);
     if ((kind === 'revise' || kind === 'reject') && await workflow.hasLinkedRecall(tx, id))
       throw new HTTPException(409, { message: 'TRF Early Recall dikelola melalui Early Recall. GA dapat mengedit atau memproses TRF; pembatalan recall dilakukan PM/SUPER_ADMIN.' });

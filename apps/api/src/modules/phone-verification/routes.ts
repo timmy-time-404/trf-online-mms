@@ -3,13 +3,14 @@ import { z } from 'zod';
 import { jsonBody, protectedRoutes, type Database } from '../../http.ts';
 import { normalizeIndonesianPhone } from '../../notifications/render.ts';
 import type { Connection } from '../trf/repository.ts';
+import { employeeAccountActive } from '../users/repository.ts';
 
 /**
  * Q6b: an employee confirms their WhatsApp number with a code sent to it, at first login and
- * again whenever the number changes. Enforced only with PHONE_VERIFICATION=required, switched
- * on at go-live with WA_MODE=all; in development most numbers cannot receive WhatsApp.
+ * again whenever the number changes. Always enforced in production; development may enable
+ * PHONE_VERIFICATION=required explicitly because most test numbers cannot receive WhatsApp.
  */
-export const phoneVerificationEnforced = () => process.env.PHONE_VERIFICATION === 'required';
+export const phoneVerificationEnforced = () => process.env.NODE_ENV === 'production' || process.env.PHONE_VERIFICATION === 'required';
 const CODE_MINUTES = 5;
 const MAX_ATTEMPTS = 5;
 const RESEND_SECONDS = 60;
@@ -33,14 +34,14 @@ export const confirmedSinceTemporaryPassword = (db: Connection) => db`(select v.
 export const needsPhoneCode = (phone: string | null, verified: string | null, mustChange: boolean, confirmedSince: string | null) =>
   !!phone && (verified !== phone || (mustChange && confirmedSince !== phone));
 
-/** The WhatsApp number of the employee behind this login (D20: `<id>.<role>` belongs to employee `<id>`). */
+/** Account ownership is independent of the editable login name. */
 async function phoneOnFile(db: Connection, userId: string) {
   const [row] = await db<{ phone: string | null; phone_verified: string | null; must_change_password: boolean;
     confirmed_since: string | null }[]>`
     select e.phone,e.phone_verified,u.must_change_password,${confirmedSinceTemporaryPassword(db)} as confirmed_since
     from public.users u
     join public.employees e on e.id=coalesce(u.employee_id,(select id from public.employees where user_id=u.id limit 1),
-      (select id from public.employees where u.username like employee_code || '.%' limit 1))
+      u.account_employee_id)
     where u.id=${userId}`;
   if (!row) return undefined;
   const phone = normalizeIndonesianPhone(row.phone);
@@ -54,6 +55,22 @@ async function phoneOnFile(db: Connection, userId: string) {
 export async function pendingPhone(db: Connection, userId: string) {
   const found = await phoneOnFile(db, userId);
   return found?.needsCode ? found.phone : null;
+}
+
+/** Revalidate queued codes immediately before delivery; older queue entries require a new code. */
+export async function phoneCodeDeliverable(db: Connection, payload: Record<string, unknown>, recipient: string) {
+  const id = z.uuid().safeParse(payload.verificationId);
+  if (!id.success || typeof payload.code !== 'string' || !/^\d{6}$/.test(payload.code)) return false;
+  const [code] = await db<{ user_id: string; phone: string; code_hash: string }[]>`
+    select v.user_id,v.phone,v.code_hash from public.phone_verification_codes v
+    join public.users u on u.id=v.user_id
+    where v.id=${id.data} and v.verified_at is null and v.expires_at>now() and v.attempts<${MAX_ATTEMPTS}
+      and u.is_active=true and ${employeeAccountActive(db)}
+      and v.id=(select latest.id from public.phone_verification_codes latest
+        where latest.user_id=v.user_id order by latest.created_at desc,latest.id desc limit 1)`;
+  return !!code && code.phone === recipient
+    && code.code_hash === codeHash(code.user_id, payload.code).toString('hex')
+    && await pendingPhone(db, code.user_id) === code.phone;
 }
 /** Extra fields for the session user, so the UI can route to the verification page. */
 export async function phoneStatus(db: Connection, userId: string) {
@@ -81,10 +98,10 @@ export function createPhoneVerificationRoutes(db: Database, origin: string) {
       if ((recent?.last_seconds ?? Infinity) < RESEND_SECONDS) return c.json({ message: `Tunggu ${RESEND_SECONDS} detik sebelum meminta kode baru.` }, 429);
       if ((recent?.last_hour ?? 0) >= MAX_PER_HOUR) return c.json({ message: 'Terlalu banyak permintaan kode. Coba lagi dalam 1 jam.' }, 429);
       const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
-      await tx`insert into public.phone_verification_codes(user_id,phone,code_hash,expires_at)
-        values (${actor.id},${phone},${codeHash(actor.id, code).toString('hex')},now()+make_interval(mins => ${CODE_MINUTES}))`;
+      const [verification] = await tx`insert into public.phone_verification_codes(user_id,phone,code_hash,expires_at)
+        values (${actor.id},${phone},${codeHash(actor.id, code).toString('hex')},now()+make_interval(mins => ${CODE_MINUTES})) returning id`;
       await tx`insert into public.notification_outbox(recipient_phone,template_key,payload)
-        values (${phone},'PHONE_VERIFICATION',${tx.json({ code, minutes: CODE_MINUTES })})`;
+        values (${phone},'PHONE_VERIFICATION',${tx.json({ code, minutes: CODE_MINUTES, verificationId: verification!.id })})`;
       return c.json({ sentTo: mask(phone), expiresInMinutes: CODE_MINUTES });
     });
   });
@@ -107,7 +124,7 @@ export function createPhoneVerificationRoutes(db: Database, origin: string) {
       await tx`update public.phone_verification_codes set verified_at=now() where id=${latest.id}`;
       await tx`update public.employees set phone_verified=${latest.phone}
         where id=(select coalesce(u.employee_id,(select id from public.employees where user_id=u.id limit 1),
-          (select id from public.employees where u.username like employee_code || '.%' limit 1)) from public.users u where u.id=${actor.id})`;
+          u.account_employee_id) from public.users u where u.id=${actor.id})`;
       return c.json({ verified: true });
     });
   });

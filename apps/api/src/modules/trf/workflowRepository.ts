@@ -1,9 +1,12 @@
 import type postgres from 'postgres';
 import type { Actor } from '../../middleware/auth.ts';
 import type { Connection, TrfRow } from './repository.ts';
+import { employeeAccountActive } from '../users/repository.ts';
 
-export const activeApprovers = (sql: Connection) => sql<{ role: string; department: string | null }[]>`
-  select role,department from public.users where is_active is distinct from false`;
+export const activeApprovers = (sql: Connection) => sql<{ role: string; department: string | null; accountEmployeeId: string | null }[]>`
+  select u.role,u.department,coalesce(u.account_employee_id,u.employee_id,(select e.id from public.employees e where e.user_id=u.id)) as "accountEmployeeId"
+  from public.users u where u.is_active is distinct from false and ${employeeAccountActive(sql)}
+    and coalesce(u.account_employee_id,u.employee_id,(select e.id from public.employees e where e.user_id=u.id)) is not null`;
 
 export { hasLinkedRecall } from './repository.ts';
 
@@ -40,6 +43,7 @@ export const notifyNextApprovers = async (sql: Connection, row: TrfRow, actor: A
       ${`${employee} · ${row.department?.trim() || '-'}`},${actor.id},${actor.displayName}
     from public.users u
     where u.role=${stage.role} and u.is_active is distinct from false and u.id<>${actor.id}
+      and coalesce(u.account_employee_id,u.employee_id,(select e.id from public.employees e where e.user_id=u.id)) is distinct from ${row.employee_id}
       and (${!stage.sameDepartment} or public.normalize_department(u.department)=public.normalize_department(${row.department}))`;
 };
 

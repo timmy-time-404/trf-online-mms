@@ -1,0 +1,10 @@
+# Disposable CI only. Production keeps NODE_ENV=production and its mandatory OTP guard.
+services:
+  api:
+    environment:
+      NODE_ENV: test
+      WA_MODE: allowlist
+      PHONE_VERIFICATION: "off"
+  db-tools:
+    environment:
+      NODE_ENV: test

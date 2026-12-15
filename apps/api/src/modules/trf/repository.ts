@@ -74,9 +74,9 @@ export const fields = (sql: Connection, input: Partial<CreateTRF>) => ({
   accommodations: sql.json(input.accommodations ?? []), travel_arrangements: sql.json(input.travelArrangements ?? []),
 });
 export const insertRow = async (sql: Connection, input: Partial<CreateTRF>, department: string, draft = false,
-  idempotencyKey: string | null = null) => {
+  idempotencyKey: string | null = null, createdByUserId: string | null = null) => {
   const [row] = await sql<TrfRow[]>`insert into public.trfs ${sql({ ...fields(sql, input),
-    employee_id: input.employeeId!, department, idempotency_key: idempotencyKey, status: draft ? 'DRAFT' : 'SUBMITTED', submitted_at: draft ? null : new Date() })} returning *`;
+    employee_id: input.employeeId!, created_by_user_id:createdByUserId, department, idempotency_key: idempotencyKey, status: draft ? 'DRAFT' : 'SUBMITTED', submitted_at: draft ? null : new Date() })} returning *`;
   return row!;
 };
 export const changeRow = async (sql: Connection, row: TrfRow, input: Partial<CreateTRF>, resubmit: boolean) => {
@@ -106,7 +106,7 @@ export function employeeDTO(row: postgres.Row) {
 export function trfDTO(row: TrfRow) {
   const urgencyReferenceDate = row.urgency_reference_date ? businessDate(new Date(row.urgency_reference_date))
     : row.submitted_at ? businessDate(new Date(row.submitted_at)) : businessDate();
-  return { id: row.id, trfNumber: row.trf_number, employeeId: row.employee_id,
+  return { id: row.id, trfNumber: row.trf_number, employeeId: row.employee_id, createdByUserId:row.created_by_user_id??undefined,
     version: row.version, etag: `"${row.version}"`, lateSubmissionReason: row.late_submission_reason ?? undefined,
     urgent: isUrgent(row.purpose_entries?.[0]?.startDate ?? row.start_date,urgencyReferenceDate), urgencyReferenceDate,
     employee: row.employee ? employeeDTO(row.employee) : undefined, department: row.department,

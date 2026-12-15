@@ -43,6 +43,7 @@ interface EmployeePayload {
 }
 
 interface UserPayload {
+  account_employee_id?: string | null;
   username: string;
   email: string;
   role: string;
@@ -613,7 +614,7 @@ export const useTRFStore = create<TRFState>()(
         const userId = useAuthStore.getState().currentUser?.id;
         const result = await apiRequest<{ user: User; temporaryPassword: string }>('/users', { method: 'POST', body: {
           username: payload.username, email: payload.email, role: payload.role,
-          department: payload.department, employee_id: payload.employee_id } });
+          department: payload.department, employee_id: payload.employee_id, account_employee_id: payload.account_employee_id } });
         if (useAuthStore.getState().currentUser?.id !== userId) throw new Error('Sesi telah berubah.');
         set((state) => ({ users: [result.user, ...state.users] }));
         return result.temporaryPassword;
@@ -622,7 +623,7 @@ export const useTRFStore = create<TRFState>()(
         const userId = useAuthStore.getState().currentUser?.id;
         const user = await apiRequest<User>('/users/' + encodeURIComponent(id), { method: 'PUT', body: {
           username: payload.username, email: payload.email, role: payload.role,
-          department: payload.department, employee_id: payload.employee_id } });
+          department: payload.department, employee_id: payload.employee_id, account_employee_id: payload.account_employee_id } });
         if (useAuthStore.getState().currentUser?.id === userId) set((state) => ({ users: state.users.map((item) => item.id === id ? user : item) }));
       },
       deleteUser: async (id) => {

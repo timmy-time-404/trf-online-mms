@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { serve } from '@hono/node-server';
 import { createApp } from './app.ts';
-import { loadConfig } from './config.ts';
+import { loadConfig, assertDeliveryRuntime } from './config.ts';
 import { openDatabase } from './db/connection.ts';
 import { createDiskStorage } from './modules/documents/storage.ts';
 import { DOCUMENT_LINK_TTL_MS, signGrant } from './modules/documents/signing.ts';
@@ -24,13 +24,14 @@ const readSecret = (path: string | undefined) =>
 const storage = process.env.DOCUMENTS_DIR ? createDiskStorage(process.env.DOCUMENTS_DIR) : undefined;
 const documentSigningKey = readSecret(process.env.DOCUMENT_SIGNING_KEY_FILE);
 if (storage && documentSigningKey.length < 32) throw new Error('Document signing key must be at least 32 characters.');
+const fonnteToken = readSecret(process.env.FONNTE_TOKEN_FILE);
+assertDeliveryRuntime(config.NODE_ENV, { database: !!database, documents: !!storage, token: !!fonnteToken });
 
 const server = serve({ fetch: createApp(database, origin, { storage, documentSigningKey }).fetch, port: config.PORT }, (info) => {
   console.log(`API listening on http://localhost:${info.port}`);
 });
 
 // WhatsApp delivery runs on its own connection so it never queues behind HTTP requests.
-const fonnteToken = readSecret(process.env.FONNTE_TOKEN_FILE);
 const workerDb = database && storage && fonnteToken ? openDatabase({ requestTimeouts: true }) : undefined;
 const stopWorker = workerDb ? startOutboxWorker(workerDb, {
   send: fonnteSender(fonnteToken),

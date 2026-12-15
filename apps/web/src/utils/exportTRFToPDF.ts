@@ -1,4 +1,5 @@
 import jsPDF from 'jspdf';
+import { businessDate } from '@trf/shared';
 import html2canvas from 'html2canvas';
 import type { TRF, TravelPurposeEntry, Accommodation, TRFStatus } from '@/types';
 import { getPurposeLabel } from '@/constants/travelPurposeOptions';
@@ -421,7 +422,7 @@ export const exportTRFToPDF = async (trf: TRF): Promise<void> => {
       }
     }
 
-    pdf.save(`TRF_${trf.trfNumber ?? 'Draft'}_${new Date().toISOString().slice(0,10)}.pdf`);
+    pdf.save(`TRF_${trf.trfNumber ?? 'Draft'}_${businessDate()}.pdf`);
   } catch (error) {
     console.error('Gagal export ke PDF:', error);
     throw error;

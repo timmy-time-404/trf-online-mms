@@ -1,7 +1,7 @@
 import type postgres from 'postgres';
 import type { Actor } from './middleware/auth.ts';
 
-export type AuditEntity = 'USER' | 'EMPLOYEE' | 'HOTEL';
+export type AuditEntity = 'USER' | 'EMPLOYEE' | 'HOTEL' | 'LOCATION' | 'TRF';
 export type AuditAction = 'CREATE' | 'UPDATE' | 'DEACTIVATE' | 'ENABLE' | 'DELETE';
 type Json = Record<string, unknown> | null | undefined;
 

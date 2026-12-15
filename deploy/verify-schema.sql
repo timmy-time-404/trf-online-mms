@@ -13,14 +13,14 @@ BEGIN
     'Unexpected view count';
   ASSERT (SELECT count(*) FROM pg_sequences WHERE schemaname = 'public') = 3, -- +1 trf_number_seq in 0010
     'Unexpected sequence count';
-  ASSERT (SELECT count(*) FROM pg_indexes WHERE schemaname = 'public') = 109, -- +9 in 0011, +2 in 0014
+  ASSERT (SELECT count(*) FROM pg_indexes WHERE schemaname = 'public') = 111, -- +1 in 0024, +1 in 0025
     'Unexpected index count';
-  ASSERT (SELECT count(*) FROM pg_constraint WHERE connamespace = 'public'::regnamespace) = 177, -- +3 in 0006/0007, +6 in 0011, +2 in 0014, -1 users_email_key in 0015
+  ASSERT (SELECT count(*) FROM pg_constraint WHERE connamespace = 'public'::regnamespace) = 179, -- account ownership and draft creator FKs
     'Unexpected constraint count';
-  ASSERT (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace) = 52, -- +3 in 0006, +1 in 0011, +1 in 0013, +1 in 0017
+  ASSERT (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace) = 53, -- +1 account ownership trigger function in 0024
     'Unexpected routine count';
   ASSERT (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
-    WHERE c.relnamespace = 'public'::regnamespace AND NOT t.tgisinternal) = 15, -- +1 in 0006, +1 in 0011, +1 in 0013
+    WHERE c.relnamespace = 'public'::regnamespace AND NOT t.tgisinternal) = 16, -- +1 account ownership trigger in 0024
     'Unexpected trigger count';
   ASSERT (SELECT confrelid = 'public.users'::regclass FROM pg_constraint
     WHERE conname = 'approval_hierarchy_user_id_fkey'), 'Unexpected hierarchy FK';

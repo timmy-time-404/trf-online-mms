@@ -7,6 +7,7 @@ import { assertCanEdit, assertStatus, canSeeTRF } from './policy.ts';
 import * as repo from './repository.ts';
 import { enqueueNotification, notifyOwner, notifyNextApprovers, activeApprovers } from './workflowRepository.ts';
 import { assertVersion } from './concurrency.ts';
+import { writeAdminAudit } from '../../audit.ts';
 
 function parse<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
   const result = schema.safeParse(value);
@@ -17,7 +18,7 @@ export const createTRFService = (db: ReturnType<typeof openDatabase>) => ({
   list: async (actor: Actor, createdFrom?: string) => {
     const users = actor.role==='SUPER_ADMIN' ? await activeApprovers(db) : [];
     return (await repo.listRows(db, actor, undefined, createdFrom)).map((row) => ({...repo.trfDTO(row),
-      ...(actor.role==='SUPER_ADMIN' ? { blockedBy: missingApprover(row.status,users,row.department) } : {}) }));
+      ...(actor.role==='SUPER_ADMIN' ? { blockedBy: missingApprover(row.status,users,row.department,row.employee_id) } : {}) }));
   },
   context: async (actor: Actor) => ({ employees: (await repo.formEmployees(db, actor)).map(repo.employeeDTO) }),
   detail: async (actor: Actor, id: string) => {
@@ -27,7 +28,7 @@ export const createTRFService = (db: ReturnType<typeof openDatabase>) => ({
       ...(row.status === 'CANCELLED' ? { cancellation: await repo.findCancellation(db, id) ?? null } : {}) };
     // Same held-TRF hint as the list, so SUPER_ADMIN sees it on the detail endpoint too (#16).
     if (actor.role !== 'SUPER_ADMIN') return detail;
-    return { ...detail, blockedBy: missingApprover(row.status, await activeApprovers(db), row.department) ?? null };
+    return { ...detail, blockedBy: missingApprover(row.status, await activeApprovers(db), row.department,row.employee_id) ?? null };
   },
   /**
    * Creates a TRF. With an `Idempotency-Key`, a retried or double-clicked submit returns the
@@ -50,7 +51,7 @@ export const createTRFService = (db: ReturnType<typeof openDatabase>) => ({
         const employee = await repo.findEmployee(tx, input.employeeId);
         if (!employee) throw new HTTPException(400, { message: 'Karyawan tidak ditemukan.' });
         if (!employee.is_active) throw new HTTPException(400, { message: 'Employee nonaktif tidak dapat membuat TRF baru.' });
-        const row = await repo.insertRow(tx, input, employee.department,!!draft, idempotencyKey);
+        const row = await repo.insertRow(tx, input, employee.department,!!draft, idempotencyKey,actor.id);
         await repo.writeHistory(tx, actor, row.id, null, row.status, draft ? 'Draft created' : 'TRF created and submitted');
         const created = (await repo.findRow(tx, row.id))!;
         if (!draft) await notifyNextApprovers(tx, created, actor, created.status);
@@ -67,7 +68,7 @@ export const createTRFService = (db: ReturnType<typeof openDatabase>) => ({
   change: async (actor: Actor, id: string, body: unknown, resubmit: boolean, expected: number) => db.begin(async (tx) => {
     const row = await repo.findRow(tx, id, true);
     if (!row) throw new HTTPException(404, { message: 'TRF tidak ditemukan.' });
-    assertCanEdit(actor, row);
+    assertCanEdit(actor, row,!resubmit);
     assertVersion(row.version,expected);
     assertStatus(row.status, ['DRAFT', 'NEEDS_REVISION']);
     if (await repo.hasLinkedRecall(tx, id)) throw new HTTPException(409, {
@@ -86,7 +87,12 @@ export const createTRFService = (db: ReturnType<typeof openDatabase>) => ({
     const changed = await repo.changeRow(tx, row, input, resubmit);
     if (!changed) throw new HTTPException(409, { message: 'TRF berubah selama penyimpanan.' });
     await repo.writeHistory(tx, actor, id, row.status, changed.status,
-      resubmit ? 'TRF revised and resubmitted by employee' : 'TRF edited by owner');
+      resubmit ? 'TRF revised and resubmitted by employee' : actor.employeeId===row.employee_id ? 'TRF edited by owner' : 'Draft edited by creating Super Admin on behalf of employee');
+    if (actor.role==='SUPER_ADMIN' && actor.employeeId!==row.employee_id) {
+      await writeAdminAudit(tx,actor,'TRF',id,'UPDATE',
+        {id,employeeId:row.employee_id,status:row.status,version:row.version,createdByUserId:row.created_by_user_id},
+        {id,employeeId:changed.employee_id,status:changed.status,version:changed.version,createdByUserId:changed.created_by_user_id});
+    }
     if (resubmit) {
       await enqueueNotification(tx, row, actor, changed.status, 'TRF revised and resubmitted by employee', false);
       await notifyNextApprovers(tx, row, actor, changed.status);
@@ -96,12 +102,14 @@ export const createTRFService = (db: ReturnType<typeof openDatabase>) => ({
   remove: async (actor: Actor, id: string, expected: number) => db.begin(async (tx) => {
     const row = await repo.findRow(tx, id, true);
     if (!row) throw new HTTPException(404, { message: 'TRF tidak ditemukan.' });
-    assertCanEdit(actor,row);
+    assertCanEdit(actor,row,true);
     assertVersion(row.version,expected);
     // D9: visibility does not grant permission to delete another employee's draft.
     assertStatus(row.status, ['DRAFT']);
     const deleted = await repo.removeRow(tx, row);
     if (!deleted.length) throw new HTTPException(409, { message: 'TRF sudah berubah.' });
+    await writeAdminAudit(tx,actor,'TRF',id,'DELETE',{id,trfNumber:row.trf_number,employeeId:row.employee_id,
+      createdByUserId:row.created_by_user_id??null,status:row.status,version:row.version},null);
     return { id };
   }),
   cancel: async (actor: Actor, id: string, body: unknown, expected: number) => db.begin(async (tx) => {

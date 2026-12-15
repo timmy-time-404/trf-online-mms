@@ -1,16 +1,12 @@
 import type { DashboardRow } from './repository.ts';
 const arrangements = (row: DashboardRow) => row.travel_arrangements ?? [];
-export function dashboardStats(rows: DashboardRow[], today: string) {
-  const result = { totalTravelIn: 0, totalTravelOut: 0, siteEntry: 0, onSiteActive: 0, daysInSite: 0 };
+export function dashboardStats(rows: DashboardRow[], presence: {onSiteActive:number;daysInSite:number}) {
+  const result = { totalTravelIn: 0, totalTravelOut: 0, siteEntry: 0, ...presence };
   for (const row of rows) {
     if (row.status !== 'GA_PROCESSED') continue;
     const travels = arrangements(row);
     if (travels.some((entry) => entry.travelType === 'TRAVEL_IN')) result.totalTravelIn++;
     if (travels.some((entry) => entry.travelType === 'TRAVEL_OUT')) result.totalTravelOut++;
-    if (row.start_date && row.end_date && row.start_date <= today && row.end_date >= today) {
-      result.onSiteActive++;
-      result.daysInSite += Math.ceil(Math.max(0, Date.parse(row.end_date) - Date.parse(row.start_date)) / 86400000);
-    }
   }
   return result;
 }
