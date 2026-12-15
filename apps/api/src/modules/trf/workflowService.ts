@@ -9,7 +9,7 @@ import { assertStatus, canSeeTRF } from './policy.ts';
 import * as repo from './repository.ts';
 import * as workflow from './workflowRepository.ts';
 import { assertVersion } from './concurrency.ts';
-import { requireIndependentReview } from '../operations.ts';
+import { requireReviewerOwnership } from '../operations.ts';
 
 const lumpsumSchema = z.object({
   amount: z.number().refine(isHRLumpsumAmount, 'Nominal lumpsum tidak tersedia pada daftar resmi.'),
@@ -52,7 +52,7 @@ export const createWorkflowService = (db: ReturnType<typeof openDatabase>) => ({
     if (!row) throw new HTTPException(404, { message: 'TRF tidak ditemukan.' });
     if (!canSeeTRF(actor, row)) throw new HTTPException(403, { message: 'Akses TRF ditolak.' });
     if (['verify', 'approve', 'edit-approve', 'process'].includes(kind)) {
-      await requireIndependentReview(tx,actor.id,row.employee_id);
+      await requireReviewerOwnership(tx,actor.id,row.employee_id);
     }
     assertVersion(row.version,expected);
     if ((kind === 'revise' || kind === 'reject') && await workflow.hasLinkedRecall(tx, id))

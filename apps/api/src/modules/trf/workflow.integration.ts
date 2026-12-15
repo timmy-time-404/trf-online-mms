@@ -68,7 +68,7 @@ try {
       (select count(*)::int from public.notification_outbox where trf_id=${id}) as outbox`;
     return row;
   };
-  // Separate role usernames still belong to the same person and cannot review that person's TRF.
+  // Owner decision 2026-12-16 permits self-processing through the account's normal stage.
   for (const [role, status, endpoint, body] of [
     ['ADMIN_DEPT', 'SUBMITTED', 'verify', { decision: 'YES' }],
     ['HOD', 'PENDING_APPROVAL', 'approve', {}],
@@ -80,10 +80,24 @@ try {
     const previousOwner = employees.get(role)!;
     await admin`update users set account_employee_id=${employees.get('EMPLOYEE')!} where id=${roleUser}`;
     const ownRequest = await fixture(status);
-    await expectStatus(request(role, ownRequest, endpoint, body), 403);
-    assert.deepEqual(await counts(ownRequest), { history: 0, outbox: 0 });
+    await expectStatus(request(role, ownRequest, endpoint, body), 200);
+    assert.deepEqual(await counts(ownRequest), { history: 1, outbox: 1 });
+    const [selfHistory]=await admin`select review_context from public.status_history where trf_id=${ownRequest}`;
+    assert.equal(selfHistory!.review_context.selfProcessing,true);
+    assert.equal(selfHistory!.review_context.actorRole,role);
+    assert.equal(selfHistory!.review_context.actorUserId,roleUser);
+    assert.equal(selfHistory!.review_context.actorEmployeeId,employees.get('EMPLOYEE'));
     await admin`update users set account_employee_id=${previousOwner} where id=${roleUser}`;
+    assert.equal((await admin`select review_context from status_history where trf_id=${ownRequest}`)[0]!.review_context.actorEmployeeId,
+      employees.get('EMPLOYEE'),'Audit retains identity after the account mapping changes');
   }
+  const hodId=users.get('HOD')!,hodOwner=employees.get('HOD')!;
+  await admin`update users set account_employee_id=${employees.get('EMPLOYEE')!} where id=${hodId}`;
+  const ownedQueue=await fixture('SUBMITTED');
+  await expectStatus(request('ADMIN_DEPT',ownedQueue,'verify',{decision:'YES'}),200);
+  assert.equal((await admin`select count(*)::int as n from notifications where trf_id=${ownedQueue} and user_id=${hodId}`)[0]!.n,1,
+    'A role account receives the next-stage notification for its own Employee request');
+  await admin`update users set account_employee_id=${hodOwner} where id=${hodId}`;
   const assertMutation = async (id: string, status: string, role: UserRole) => {
     const [row] = await admin`select * from public.trfs where id=${id}`;
     assert.equal(row?.status, status);
@@ -91,6 +105,7 @@ try {
     const [history] = await admin`select * from public.status_history where trf_id=${id}`;
     assert.equal(history?.changed_by, users.get(role));
     assert.equal(history?.changed_by_name, 'Actor ' + role);
+    assert.equal(history?.review_context.selfProcessing,false);
     const [outbox] = await admin`select * from public.notification_outbox where trf_id=${id}`;
     assert.equal(outbox?.status, 'PENDING'); assert.equal(outbox?.recipient_phone, '082398454988');
     assert.equal(outbox?.payload.newStatus, status);

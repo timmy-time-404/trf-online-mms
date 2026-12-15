@@ -644,17 +644,17 @@ try {
         const [previous] = await admin`select account_employee_id from public.users where id=${actorId}`;
         const before = await businessState();
         try {
-          for (const mapping of ['self','unmapped','inactive'] as const) {
-            await admin`update public.users set account_employee_id=${mapping==='self' ? owner!.id : mapping==='inactive' ? inactivePic!.id : null} where id=${actorId}`;
+          for (const mapping of ['unmapped','inactive'] as const) {
+            await admin`update public.users set account_employee_id=${mapping==='inactive' ? inactivePic!.id : null} where id=${actorId}`;
             const params = [actorId,item.id,...(action==='confirm_return' ? [recallInput.proposedReturnDate] : [])];
             const dateArg = action==='confirm_return' ? ',$3::date' : '';
             await assert.rejects(runtime!.unsafe(`select * from public.${routine}($1::uuid,$2::uuid${dateArg})`,params),
               (error: unknown) => error instanceof Error && 'code' in error && error.code==='42501'
-                && /PIC akun role|Pengajuan pribadi/.test(error.message), `${action}/${currentStage}/${role}/${mapping}: database review guard`);
+                && /PIC akun role/.test(error.message), `${action}/${currentStage}/${role}/${mapping}: database review guard`);
             assert.deepEqual(await businessState(),before,`${action}/${role}/${mapping}: SQL rollback`);
             const denied = await check(request(role,'/early-recall-workflow',{action,earlyRecallId:item.id,
               ...(action==='confirm_return' ? {actualReturnDate:recallInput.proposedReturnDate} : {})}),mapping==='inactive' ? 401 : 403);
-            if (mapping!=='inactive') assert.match((await denied.json() as {message:string}).message,/PIC akun role|Pengajuan pribadi/);
+            if (mapping!=='inactive') assert.match((await denied.json() as {message:string}).message,/PIC akun role/);
             assert.deepEqual(await businessState(),before,`${action}/${role}/${mapping}: API rollback`);
           }
         } finally { await admin`update public.users set account_employee_id=${previous!.account_employee_id} where id=${actorId}`; }
@@ -666,6 +666,35 @@ try {
           assert.equal((await call())[0]!.already_generated,true,'OS recovery remains idempotent');
           assert.deepEqual(await businessState(),recovered,'SQL recovery retry creates no duplicate ledger/history');
         }
+        const selfItem=await prepareRecall(currentStage);
+        const [selfPrevious]=await admin`select account_employee_id from users where id=${actorId}`;
+        await admin`update users set account_employee_id=${owner!.id} where id=${actorId}`;
+        try {
+          const params=[actorId,selfItem.id,...(action==='confirm_return'?[recallInput.proposedReturnDate]:[])];
+          const dateArg=action==='confirm_return'?',$3::date':'';
+          const rollback=new Error('rollback successful self-processing probe');
+          const selfBefore=await businessState();
+          await assert.rejects(runtime!.begin(async tx=>{
+            await tx.unsafe(`select * from public.${routine}($1::uuid,$2::uuid${dateArg})`,params);
+            const [history]=await tx`select metadata from early_recall_status_history where early_recall_id=${selfItem.id}
+              and changed_by_user_id=${actorId} order by created_at desc,id desc limit 1`;
+            assert.equal(history!.metadata.reviewContext.selfProcessing,true);
+            assert.equal(history!.metadata.reviewContext.actorRole,role);
+            throw rollback;
+          }),error=>error===rollback);
+          assert.deepEqual(await businessState(),selfBefore,'SQL self-processing probe rolls back all effects');
+          await recallAction(selfItem.id,action,role,action==='confirm_return'?{actualReturnDate:recallInput.proposedReturnDate}:{});
+          const [history]=await admin`select metadata from early_recall_status_history where early_recall_id=${selfItem.id}
+            and changed_by_user_id=${actorId} order by created_at desc,id desc limit 1`;
+          assert.equal(history!.metadata.reviewContext.selfProcessing,true);
+          assert.equal(history!.metadata.reviewContext.actorUserId,actorId);
+          assert.equal(history!.metadata.reviewContext.actorEmployeeId,owner!.id);
+          if(action==='confirm_return'){
+            const completed=await businessState();
+            assert.equal((await runtime!.unsafe(`select * from public.${routine}($1::uuid,$2::uuid,$3::date)`,params))[0]!.already_generated,true);
+            assert.deepEqual(await businessState(),completed,'Self-processing retry creates no duplicate audit or OS');
+          }
+        } finally {await admin`update users set account_employee_id=${selfPrevious!.account_employee_id} where id=${actorId}`;}
       }
     }
   }

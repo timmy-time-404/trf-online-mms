@@ -178,7 +178,7 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
                 {employee.employeeName} · {employee.employeeCode} · {employee.department}
               </option>)}
             </select>
-            <p className="text-sm text-gray-600">Akun Employee tetap untuk pengajuan pribadi. Akun role dipegang satu PIC dan tidak boleh memproses pengajuannya sendiri.</p>
+            <p className="text-sm text-gray-600">Akun Employee untuk pengajuan pribadi. Akun role dipegang satu PIC dan boleh memproses pengajuan sendiri pada tahap yang menjadi wewenangnya; setiap tindakan dicatat dalam audit.</p>
             {isEdit && <p className="text-sm text-gray-600">PIC akun ini tetap. Untuk pengganti, nonaktifkan akun lama dan buat akun role baru agar kredensial serta riwayat tiap orang tetap terpisah.</p>}
             {picError && <p role="alert" className="text-sm text-red-700">Daftar PIC gagal dimuat. Tutup lalu buka kembali formulir untuk mencoba lagi.</p>}
           </div>}

@@ -32,7 +32,9 @@ export function findNextActiveStatus(target: string, _users: Approver[], _depart
   return target as TrfStatus;
 }
 export function missingApprover(status: string, users: Approver[], department?: string | null, employeeId?: string | null) {
+  // Keep the selector signature used by callers; request ownership no longer disqualifies a role holder.
+  void employeeId;
   const role = ({ SUBMITTED:'ADMIN_DEPT', PENDING_APPROVAL:'HOD', HOD_APPROVED:'HR', HR_APPROVED:'PM', PM_APPROVED:'GA' } as Record<string,string>)[status];
-  return role && !users.some((user) => user.role===role && user.is_active!==false && (!employeeId || user.accountEmployeeId!==employeeId) &&
+  return role && !users.some((user) => user.role===role && user.is_active!==false &&
     (!['ADMIN_DEPT','HOD'].includes(role) || !!normalizeDepartment(department) && normalizeDepartment(user.department)===normalizeDepartment(department))) ? role : null;
 }
