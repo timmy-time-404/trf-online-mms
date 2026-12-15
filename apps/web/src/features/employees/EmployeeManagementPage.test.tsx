@@ -72,3 +72,17 @@ it('requires complete planning information only after the user chooses to edit t
   await submit();
   expect(api.update).not.toHaveBeenCalled();expect(api.error).toHaveBeenCalledWith('Site wajib dipilih.');
 });
+
+it('sends an explicit null when an existing birth date is cleared',async()=>{
+  api.list.mockResolvedValue({items:[{...imported,birth_date:'1995-08-17'}]});
+  await edit('HR');
+  const input=document.getElementById('employee-birth-date') as HTMLInputElement;
+  expect(input.value).toBe('1995-08-17');
+  await act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,'');
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  await submit();
+  expect(api.update).toHaveBeenCalledOnce();
+  expect(api.update.mock.calls[0]![0]).toHaveProperty('birthDate',null);
+});
