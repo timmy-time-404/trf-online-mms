@@ -100,10 +100,12 @@ try {
   for (const role of ['HR', 'SUPER_ADMIN'] as const) {
     await invoke(role,'/employee-management',{action:'create',...profile,phone:'WA: 081200000001',employeeCode:'INVALID-PHONE',operationKey:randomUUID()},400);
   }
+  await admin`insert into public.users(username,email,role,is_active) values ('1234567','numeric-legacy@example.invalid','GA',false)`;
   const onboard = await invoke('HR','/employee-management',{action:'create',...profile,employeeCode:'1234567',operationKey});
   const credentials = onboard.credentials as { username: string; temporaryPassword: string; shownOnce: boolean };
   assert.equal(credentials.shownOnce,true);
   assert.equal(credentials.username,'onboarded.employee');
+  assert.equal((await admin`select username from public.users where email='numeric-legacy@example.invalid'`)[0]!.username,'1234567');
   // 2026-12-07: the first password is the employee ID; the birth date is optional and only stored.
   assert.equal(credentials.temporaryPassword,'1234567');
   const withoutBirthDate: Partial<typeof profile> = { ...profile }; delete withoutBirthDate.birthDate;

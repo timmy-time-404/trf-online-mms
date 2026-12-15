@@ -66,8 +66,6 @@ try {
         const passwordHash = await hash(row.employeeCode);
         const patternId = patterns.get(row.rosterCode);
         if (!patternId) throw new Error(`Roster ${row.rosterCode} belum ada; jalankan bootstrap-production dulu.`);
-        const [taken] = await tx`select 1 from public.users where lower(username)=lower(${row.employeeCode})`;
-        if (taken) throw new Error(`Baris ${row.line}: username ${row.employeeCode} sudah dipakai akun lain.`);
         const [employee] = await tx<{ id: string }[]>`insert into public.employees(employee_code,employee_name,employee_type,
             email,phone,department,section,job_title,join_date,point_of_hire,is_active)
           values (${row.employeeCode},${row.name},'EMPLOYEE',${row.email},${row.phone},${row.department},${row.section},

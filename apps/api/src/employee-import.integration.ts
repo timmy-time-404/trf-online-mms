@@ -26,6 +26,7 @@ try {
   await migrate(drizzle(db), { migrationsFolder: resolve(process.env.DB_MIGRATIONS_DIR ?? '../../db/migrations') });
   assert.equal(Number((await db`select count(*) as n from users`)[0]!.n), 0);
   await db`insert into users(username,email,role,must_change_password,is_active) values ('source_admin','source-admin@example.invalid','SUPER_ADMIN',false,true)`;
+  await db`insert into users(username,email,role,is_active) values ('9000001','numeric-legacy@example.invalid','GA',false)`;
   await db`insert into roster_patterns(code,name,site_weeks,leave_weeks,is_active) values ('8:2','8:2',8,2,true),('6:2','6:2',6,2,true)`;
   await writeFile(file, `${header}\n${profile}\n`);
   let result = run(true); assert.equal(result.status, 0, result.stderr);
@@ -72,6 +73,7 @@ try {
   const [unchanged] = await db`select password_hash,must_change_password from users where id=${user!.id}`;
   check(unchanged!.password_hash === user!.password_hash); check(unchanged!.must_change_password === user!.must_change_password);
   check((await db`select username from users where id=${user!.id}`)[0]!.username === 'source.employee');
-  check(Number((await db`select count(*) as n from users`)[0]!.n) === 2);
+  check(Number((await db`select count(*) as n from users`)[0]!.n) === 3);
+  check((await db`select username from users where email='numeric-legacy@example.invalid'`)[0]!.username === '9000001');
   console.log(`Employee source import integration passed: ${checks} checks; explicit roster, dry-run rollback, planned-only cycles, raw source, replay and credential preservation.`);
 } finally { await db.end(); await rm(folder, { recursive: true, force: true }); }
