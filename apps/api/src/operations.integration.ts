@@ -205,6 +205,22 @@ try {
     }
     assert.fail('Expected API requests to wait on the controlled database locks');
   };
+  // A renamed identifier must not authenticate after verification waits for an employee lock.
+  const renameRace = (await invoke('HR','/employee-management',{action:'create',...profile,employeeCode:'8910001',
+    employeeName:'Username Race',email:'username-race@example.invalid',operationKey:randomUUID()})).result as typeof result;
+  let pendingOldLogin: Promise<Response> | undefined;
+  await admin.begin(async tx => {
+    await tx`select id from public.employees where id=${renameRace.employee.id} for update`;
+    pendingOldLogin=Promise.resolve(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},
+      body:JSON.stringify({username:renameRace.user.username,password:'8910001'})}));
+    await waitForBlockedRequests(1);
+    await tx`update public.users set username='username.race.changed' where id=${renameRace.user.id}`;
+  });
+  await check(pendingOldLogin!,401);
+  assert.equal((await admin`select count(*)::int as n from public.app_sessions where user_id=${renameRace.user.id}`)[0]?.n,0);
+  const renamedLogin = await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},
+    body:JSON.stringify({username:'username.race.changed',password:'8910001'})}),200);
+  assert.equal((await renamedLogin.json() as {user:{username:string}}).user.username,'username.race.changed');
   // Deactivation wins: a create already waiting for the employee row must see the committed inactive state.
   const deactivatedFirst = await unlinkedEmployee();
   let pendingCreate:Promise<Response> | undefined;

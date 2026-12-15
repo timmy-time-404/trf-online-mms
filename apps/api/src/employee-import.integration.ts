@@ -75,5 +75,48 @@ try {
   check((await db`select username from users where id=${user!.id}`)[0]!.username === 'source.employee');
   check(Number((await db`select count(*) as n from users`)[0]!.n) === 3);
   check((await db`select username from users where email='numeric-legacy@example.invalid'`)[0]!.username === '9000001');
+  // Exercise the operator transition on an unused legacy primary login, preserving credentials and identity.
+  await db`delete from users where email='numeric-legacy@example.invalid'`;
+  await db`update users set username='9000001' where id=${user!.id}`;
+  await db`insert into users(username,email,role,is_active) values ('SOURCE.EMPLOYEE','name-collision@example.invalid','GA',false)`;
+  const idsFile=resolve(folder,'employee-ids.txt');
+  await writeFile(idsFile,'9000001\n');
+  const transition = (apply=false,digest='') => spawnSync(process.execPath,[resolve(import.meta.dirname,'db/transition-employee-logins-cli.js')],{
+    env:{...process.env,LOGIN_TRANSITION_IDS_FILE:idsFile,LOGIN_TRANSITION_ACTOR:'source_admin',
+      LOGIN_TRANSITION_APPLY:apply?'1':'0',LOGIN_TRANSITION_EXPECTED_SHA256:digest},encoding:'utf8',timeout:60000,
+  });
+  let preview=transition(); assert.equal(preview.status,0,preview.stderr);
+  const plan=JSON.parse(preview.stdout) as {digest:string;changes:{username:string}[]};
+  assert.equal(plan.changes[0]!.username,'source.employee.9000001');
+  check((await db`select username from users where id=${user!.id}`)[0]!.username==='9000001');
+  check(Number((await db`select count(*) as n from admin_audit`)[0]!.n)===0);
+  assert.equal(JSON.parse(transition().stdout).digest,plan.digest,'preview is deterministic');
+  await writeFile(idsFile,'9000001\n9999999\n');
+  assert.notEqual(transition().status,0,'a missing employee aborts the complete selection');
+  await writeFile(idsFile,'9000001\n9000001\n');
+  assert.notEqual(transition().status,0,'duplicate employee IDs are rejected');
+  await writeFile(idsFile,'9000001\n');
+  await db`update users set must_change_password=true where username='source_admin'`;
+  assert.notEqual(transition().status,0,'an actor with an initial password cannot authorize a transition');
+  await db`update users set must_change_password=false where username='source_admin'`;
+  await db`update users set role='HR' where username='source_admin'`;
+  assert.notEqual(transition().status,0,'HR cannot authorize the operator transition');
+  await db`update users set role='SUPER_ADMIN' where username='source_admin'`;
+  assert.notEqual(transition(true,'0'.repeat(64)).status,0,'stale approval digest must roll back');
+  check((await db`select username from users where id=${user!.id}`)[0]!.username==='9000001');
+  await db`insert into app_login_attempts(user_id,identifier_hash,succeeded) values (${user!.id},${'b'.repeat(64)},true)`;
+  preview=transition(); assert.notEqual(preview.status,0,'successful login history must prevent transition');
+  await db`delete from app_login_attempts where identifier_hash=${'b'.repeat(64)}`;
+  const [session]=await db`insert into app_sessions(user_id,token_hash,created_at,expires_at)
+    values (${user!.id},${'a'.repeat(64)},now()-interval '2 days',now()-interval '1 day') returning id`;
+  assert.notEqual(transition().status,0,'even historical sessions prevent unused-account transition');
+  await db`delete from app_sessions where id=${session!.id}`;
+  const applied=transition(true,plan.digest); assert.equal(applied.status,0,applied.stderr);
+  const [transitioned]=await db`select username,password_hash,must_change_password,employee_id,account_employee_id from users where id=${user!.id}`;
+  check(transitioned!.username==='source.employee.9000001');
+  check(transitioned!.password_hash===user!.password_hash && transitioned!.must_change_password===user!.must_change_password);
+  check(transitioned!.employee_id===employee!.id && transitioned!.account_employee_id===employee!.id);
+  check(Number((await db`select count(*) as n from admin_audit where entity_id=${user!.id}`)[0]!.n)===1);
+  assert.notEqual(transition(true,plan.digest).status,0,'applied plans cannot silently rename again');
   console.log(`Employee source import integration passed: ${checks} checks; explicit roster, dry-run rollback, planned-only cycles, raw source, replay and credential preservation.`);
 } finally { await db.end(); await rm(folder, { recursive: true, force: true }); }

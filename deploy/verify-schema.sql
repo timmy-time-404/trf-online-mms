@@ -17,7 +17,7 @@ BEGIN
     'Unexpected index count';
   ASSERT (SELECT count(*) FROM pg_constraint WHERE connamespace = 'public'::regnamespace) = 179, -- account ownership and draft creator FKs
     'Unexpected constraint count';
-  ASSERT (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace) = 56, -- +2 independent review functions in 0030
+  ASSERT (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace) = 57, -- +1 shared employee login allocator in 0031
     'Unexpected routine count';
   ASSERT (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
     WHERE c.relnamespace = 'public'::regnamespace AND NOT t.tgisinternal) = 18, -- +1 recall review history trigger in 0030

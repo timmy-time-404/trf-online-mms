@@ -60,6 +60,12 @@ Migrasi `0024_stable_account_employee` mengisi relasi `users.account_employee_id
 
 Migrasi `0030_independent_recall_review` menyatukan pemeriksaan PIC independen TRF/Early Recall dan melindungi transisi positif dari pemanggilan fungsi SQL langsung. API baru memerlukan fungsi ini beserta izin EXECUTE runtime; `/health/ready` menolak versi skema/izin yang belum sesuai. Jalankan migrasi sebelum startup API pada deployment yang disetujui. Migrasi tidak mengubah transaksi lama; Early Recall yang pernah diproses PIC sendiri memerlukan peninjauan operasional tersendiri.
 
+### Transisi username Employee lama
+
+Migrasi `0031_employee_login_allocator` membagikan aturan nama yang sama antara onboarding dan alat transisi; migrasi tidak mengganti akun lama. Alat operator `node dist/db/transition-employee-logins-cli.js` memakai koneksi database operator, bukan role API. Tentukan `LOGIN_TRANSITION_IDS_FILE` berupa daftar Employee ID satu per baris dan `LOGIN_TRANSITION_ACTOR` berupa username SUPER_ADMIN aktif yang sudah mengganti password awal. Daftar eksplisit hanya boleh berisi akun primer Employee aktif dengan username bawaan Employee ID, password awal belum diganti, dan tanpa histori sesi atau login sukses. Akun yang sudah digunakan memerlukan rencana komunikasi tersendiri.
+
+Default alat adalah preview dengan rollback seluruh perubahan, termasuk audit. Simpan output JSON secara privat: ada pemetaan username lama/baru dan digest SHA256, tanpa password/hash password. Tinjau nama duplikat, bagikan rencana login melalui saluran yang disetujui, dan ambil serta uji backup sebelum apply. Setelah disetujui, ulangi dengan daftar dan aktor yang sama, `LOGIN_TRANSITION_APPLY=1`, serta `LOGIN_TRANSITION_EXPECTED_SHA256` berisi digest preview. Jika daftar, database, aktor, atau hasil alokasi berubah, apply batal seluruhnya. Hasil apply mencatat perubahan username pada audit USER; password, umur password awal, PIC, role dan data bisnis tidak diubah. Kegagalan atau commit yang tidak pasti harus direkonsiliasi dari database/audit, bukan dianggap sukses atau diulang dengan reset password.
+
 ### Transfer department, kehadiran aktual, dan draft bantuan admin
 
 Keputusan pemilik 11 Desember 2026 untuk AUD-12, AUD-07 dan AUD-11:
