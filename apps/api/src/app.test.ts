@@ -16,13 +16,14 @@ describe('api skeleton', () => {
     const queries: string[] = [];
     const database = ((parts: TemplateStringsArray) => {
       queries.push(parts.join(''));
-      return Promise.resolve([]);
+      return Promise.resolve(parts.join('').includes('has_function_privilege') ? [{allowed:true}] : []);
     }) as unknown as Database;
     const app = createApp(database);
     expect((await app.request('/health')).status).toBe(200);
     expect((await app.request('/health/ready')).status).toBe(200);
     const schemaChecks=queries.join('\n');
-    for (const required of ['public.users','public.app_sessions','public.trfs','created_by_user_id','public.employee_management_audit'])
+    for (const required of ['public.users','public.app_sessions','public.trfs','created_by_user_id','public.employee_management_audit',
+      'public.require_independent_employee_reviewer'])
       expect(schemaChecks).toContain(required);
   });
 
@@ -31,6 +32,7 @@ describe('api skeleton', () => {
     ['public.trfs','relation public.trfs does not exist'],
     ['public.employee_management_audit','permission denied for table employee_management_audit'],
     ['created_by_user_id','column created_by_user_id does not exist'],
+    ['require_independent_employee_reviewer','function require_independent_employee_reviewer does not exist'],
   ])(
     'keeps liveness up while readiness rejects %s: %s', async (target,message) => {
     const database = ((parts: TemplateStringsArray) => parts.join('').includes(target)
@@ -39,6 +41,12 @@ describe('api skeleton', () => {
     const app = createApp(database);
     expect((await app.request('/health')).status).toBe(200);
     expect((await app.request('/health/ready')).status).toBe(503);
+  });
+
+  it('rejects readiness when the runtime cannot execute the review routine', async () => {
+    const database = ((parts: TemplateStringsArray) => Promise.resolve(parts.join('').includes('has_function_privilege')
+      ? [{allowed:false}] : [])) as unknown as Database;
+    expect((await createApp(database).request('/health/ready')).status).toBe(503);
   });
 
   it('bounds a stalled database readiness request', async () => {

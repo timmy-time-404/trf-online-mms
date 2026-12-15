@@ -528,6 +528,44 @@ try {
     if(status==='GA_PROCESSING') return item;
     return await recallAction(item.id,'travel_booked','GA');
   };
+  const reviewStages = {
+    hr_validate: ['PENDING_HR_VALIDATION','hr_validate_early_recall_request'],
+    pm_approve: ['PENDING_PM_APPROVAL','pm_approve_early_recall_request'],
+    ga_start: ['PM_APPROVED','start_early_recall_ga_processing'],
+    travel_booked: ['GA_PROCESSING','mark_early_recall_travel_booked'],
+    confirm_return: ['TRAVEL_BOOKED','confirm_early_recall_actual_return'],
+  } as const;
+  const businessState = async () => (await admin`select jsonb_build_object(
+    'recalls',(select jsonb_agg(r order by r.id) from public.early_recall_requests r),
+    'trfs',(select jsonb_agg(t order by t.id) from public.trfs t),
+    'history',(select jsonb_agg(h order by h.id) from public.early_recall_status_history h),
+    'outbox',(select jsonb_agg(n order by n.id) from public.notification_outbox n),
+    'os',(select jsonb_agg(l order by l.id) from public.employee_os_ledger l),
+    'cycles',(select jsonb_agg(c order by c.id) from public.employee_site_cycles c)) as state`)[0]!.state;
+  for (const action of Object.keys(reviewStages) as (keyof typeof reviewStages)[]) {
+    const [stage,routine] = reviewStages[action];
+    for (const role of RECALL_ACTION_ROLES[action]) {
+      const item = await prepareRecall(stage);
+      const actorId = userIds.get(role)!;
+      const [previous] = await admin`select account_employee_id from public.users where id=${actorId}`;
+      const before = await businessState();
+      try {
+        for (const mapping of ['self','unmapped'] as const) {
+          await admin`update public.users set account_employee_id=${mapping==='self' ? owner!.id : null} where id=${actorId}`;
+          const params = [actorId,item.id,...(action==='confirm_return' ? [recallInput.proposedReturnDate] : [])];
+          const dateArg = action==='confirm_return' ? ',$3::date' : '';
+          await assert.rejects(runtime!.unsafe(`select * from public.${routine}($1::uuid,$2::uuid${dateArg})`,params),
+            (error: unknown) => error instanceof Error && 'code' in error && error.code==='42501'
+              && /PIC akun role|Pengajuan pribadi/.test(error.message), `${action}/${role}/${mapping}: database review guard`);
+          assert.deepEqual(await businessState(),before,`${action}/${role}/${mapping}: SQL rollback`);
+          const denied = await check(request(role,'/early-recall-workflow',{action,earlyRecallId:item.id,
+            ...(action==='confirm_return' ? {actualReturnDate:recallInput.proposedReturnDate} : {})}),403);
+          assert.match((await denied.json() as {message:string}).message,/PIC akun role|Pengajuan pribadi/);
+          assert.deepEqual(await businessState(),before,`${action}/${role}/${mapping}: API rollback`);
+        }
+      } finally { await admin`update public.users set account_employee_id=${previous!.account_employee_id} where id=${actorId}`; }
+    }
+  }
   // The linked request is created by the real recall workflow, not inserted as a TRF fixture.
   const editableRecall = await prepareRecall('PM_APPROVED');
   const linkedTrfId = editableRecall.linked_trf!.id;
