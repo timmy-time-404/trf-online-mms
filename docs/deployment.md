@@ -58,6 +58,8 @@ HR dan Super Admin dapat menambah SITE resmi melalui tombol **Tambah SITE** di E
 
 Migrasi `0024_stable_account_employee` mengisi relasi `users.account_employee_id` dari mapping lama dan menjaga kaitan akun role saat username diubah. Relasi ini terpisah dari identitas pemilik TRF; hak akses TRF tidak diperluas. Akun lama yang telah kehilangan prefix sebelum migrasi dan tidak memiliki relasi eksplisit memerlukan rekonsiliasi resmi, bukan tebakan berdasarkan email bersama. Migrasi `0025_site_master` menambah izin insert SITE, kode unik, dan audit LOCATION. Jalankan migrasi sebelum API versi baru pada deployment yang disetujui nanti.
 
+Migrasi `0030_independent_recall_review` menyatukan pemeriksaan PIC independen TRF/Early Recall dan melindungi transisi positif dari pemanggilan fungsi SQL langsung. API baru memerlukan fungsi ini beserta izin EXECUTE runtime; `/health/ready` menolak versi skema/izin yang belum sesuai. Jalankan migrasi sebelum startup API pada deployment yang disetujui. Migrasi tidak mengubah transaksi lama; Early Recall yang pernah diproses PIC sendiri memerlukan peninjauan operasional tersendiri.
+
 ### Transfer department, kehadiran aktual, dan draft bantuan admin
 
 Keputusan pemilik 11 Desember 2026 untuk AUD-12, AUD-07 dan AUD-11:

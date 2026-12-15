@@ -9,6 +9,7 @@ import { assertStatus, canSeeTRF } from './policy.ts';
 import * as repo from './repository.ts';
 import * as workflow from './workflowRepository.ts';
 import { assertVersion } from './concurrency.ts';
+import { requireIndependentReview } from '../operations.ts';
 
 const lumpsumSchema = z.object({
   amount: z.number().refine(isHRLumpsumAmount, 'Nominal lumpsum tidak tersedia pada daftar resmi.'),
@@ -51,10 +52,7 @@ export const createWorkflowService = (db: ReturnType<typeof openDatabase>) => ({
     if (!row) throw new HTTPException(404, { message: 'TRF tidak ditemukan.' });
     if (!canSeeTRF(actor, row)) throw new HTTPException(403, { message: 'Akses TRF ditolak.' });
     if (['verify', 'approve', 'edit-approve', 'process'].includes(kind)) {
-      const [owner] = await tx`select coalesce(u.account_employee_id,u.employee_id,(select e.id from public.employees e where e.user_id=u.id)) as employee_id
-        from public.users u where u.id=${actor.id}`;
-      if (!owner?.employee_id) throw new HTTPException(403, { message: 'PIC akun role belum ditetapkan. Hubungi Super Admin untuk menghubungkan akun ke Employee pemiliknya.' });
-      if (owner.employee_id === row.employee_id) throw new HTTPException(403, { message: 'Pengajuan pribadi harus diproses PIC lain yang berwenang. Akun role terpisah tetap milik orang yang sama.' });
+      await requireIndependentReview(tx,actor.id,row.employee_id);
     }
     assertVersion(row.version,expected);
     if ((kind === 'revise' || kind === 'reject') && await workflow.hasLinkedRecall(tx, id))

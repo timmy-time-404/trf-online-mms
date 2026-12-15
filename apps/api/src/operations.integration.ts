@@ -35,6 +35,7 @@ try {
   runtime = postgres({ host: process.env.DB_HOST, port: Number(process.env.DB_PORT ?? 5432), database: database.name,
     username: 'trf_wp4_test_runtime', password: runtimePassword, max: 4, prepare: false, onnotice: () => {} });
   assert.equal((await runtime`select has_column_privilege(current_user,'public.users','password_hash','UPDATE') as allowed`)[0]?.allowed,false);
+  assert.equal((await runtime`select has_function_privilege(current_user,'public.generate_early_recall_os(uuid)','EXECUTE') as allowed`)[0]?.allowed,false);
   const app = createApp(runtime, origin);
   const passwordHash = await hash(password);
   const [owner] = await admin`insert into public.employees(employee_code,employee_name,department,phone,email)
@@ -526,8 +527,65 @@ try {
     item=await recallAction(item.id,'ga_start','GA');
     await admin`update public.trfs set status='GA_PROCESSED' where id=${item.linked_trf!.id}`;
     if(status==='GA_PROCESSING') return item;
-    return await recallAction(item.id,'travel_booked','GA');
+    item=await recallAction(item.id,'travel_booked','GA');
+    if (status==='RETURNED_TO_SITE') {
+      // Reproduce a legacy confirmation awaiting OS recovery, without generating the ledger yet.
+      await admin`update public.early_recall_requests set status='RETURNED_TO_SITE',actual_return_date=${recallInput.proposedReturnDate},
+        actual_return_confirmed_by_user_id=${userIds.get('GA')!},actual_return_confirmed_at=now() where id=${item.id}`;
+      item.status='RETURNED_TO_SITE';
+    }
+    return item;
   };
+  const reviewStages = {
+    hr_validate: ['PENDING_HR_VALIDATION','hr_validate_early_recall_request'],
+    pm_approve: ['PENDING_PM_APPROVAL','pm_approve_early_recall_request'],
+    ga_start: ['PM_APPROVED','start_early_recall_ga_processing'],
+    travel_booked: ['GA_PROCESSING','mark_early_recall_travel_booked'],
+    confirm_return: ['TRAVEL_BOOKED','confirm_early_recall_actual_return'],
+  } as const;
+  const [inactivePic] = await admin`insert into public.employees(employee_code,employee_name,department,is_active)
+    values ('WP4-INACTIVE-PIC','Inactive PIC Fixture','Approver Fixtures',false) returning id`;
+  const businessState = async () => (await admin`select jsonb_build_object(
+    'recalls',(select jsonb_agg(r order by r.id) from public.early_recall_requests r),
+    'trfs',(select jsonb_agg(t order by t.id) from public.trfs t),
+    'history',(select jsonb_agg(h order by h.id) from public.early_recall_status_history h),
+    'outbox',(select jsonb_agg(n order by n.id) from public.notification_outbox n),
+    'os',(select jsonb_agg(l order by l.id) from public.employee_os_ledger l),
+    'cycles',(select jsonb_agg(c order by c.id) from public.employee_site_cycles c)) as state`)[0]!.state;
+  for (const action of Object.keys(reviewStages) as (keyof typeof reviewStages)[]) {
+    const [stage,routine] = reviewStages[action];
+    for (const currentStage of action==='confirm_return' ? [stage,'RETURNED_TO_SITE'] : [stage]) {
+      for (const role of RECALL_ACTION_ROLES[action]) {
+        const item = await prepareRecall(currentStage);
+        const actorId = userIds.get(role)!;
+        const [previous] = await admin`select account_employee_id from public.users where id=${actorId}`;
+        const before = await businessState();
+        try {
+          for (const mapping of ['self','unmapped','inactive'] as const) {
+            await admin`update public.users set account_employee_id=${mapping==='self' ? owner!.id : mapping==='inactive' ? inactivePic!.id : null} where id=${actorId}`;
+            const params = [actorId,item.id,...(action==='confirm_return' ? [recallInput.proposedReturnDate] : [])];
+            const dateArg = action==='confirm_return' ? ',$3::date' : '';
+            await assert.rejects(runtime!.unsafe(`select * from public.${routine}($1::uuid,$2::uuid${dateArg})`,params),
+              (error: unknown) => error instanceof Error && 'code' in error && error.code==='42501'
+                && /PIC akun role|Pengajuan pribadi/.test(error.message), `${action}/${currentStage}/${role}/${mapping}: database review guard`);
+            assert.deepEqual(await businessState(),before,`${action}/${role}/${mapping}: SQL rollback`);
+            const denied = await check(request(role,'/early-recall-workflow',{action,earlyRecallId:item.id,
+              ...(action==='confirm_return' ? {actualReturnDate:recallInput.proposedReturnDate} : {})}),mapping==='inactive' ? 401 : 403);
+            if (mapping!=='inactive') assert.match((await denied.json() as {message:string}).message,/PIC akun role|Pengajuan pribadi/);
+            assert.deepEqual(await businessState(),before,`${action}/${role}/${mapping}: API rollback`);
+          }
+        } finally { await admin`update public.users set account_employee_id=${previous!.account_employee_id} where id=${actorId}`; }
+        if (currentStage==='RETURNED_TO_SITE') {
+          const call = () => runtime!.unsafe(`select * from public.${routine}($1::uuid,$2::uuid,$3::date)`,
+            [actorId,item.id,recallInput.proposedReturnDate]);
+          assert.equal((await call())[0]!.already_generated,false,'independent PIC can recover pending OS');
+          const recovered = await businessState();
+          assert.equal((await call())[0]!.already_generated,true,'OS recovery remains idempotent');
+          assert.deepEqual(await businessState(),recovered,'SQL recovery retry creates no duplicate ledger/history');
+        }
+      }
+    }
+  }
   // The linked request is created by the real recall workflow, not inserted as a TRF fixture.
   const editableRecall = await prepareRecall('PM_APPROVED');
   const linkedTrfId = editableRecall.linked_trf!.id;

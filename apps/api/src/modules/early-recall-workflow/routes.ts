@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { HTTPException } from 'hono/http-exception';
 import type { Actor } from '../../middleware/auth.ts';
 import { found, jsonBody, parse, protectedRoutes, type Database } from '../../http.ts';
-import { actionBody, date, lockRecall, optionalId, optionalText, requireChangedPassword, rpc, text, type Transaction } from '../operations.ts';
+import { actionBody, date, lockRecall, optionalId, optionalText, requireChangedPassword, requireIndependentReview, rpc, text, type Transaction } from '../operations.ts';
 
 const all = ['EMPLOYEE', 'ADMIN_DEPT', 'HOD', 'HR', 'PM', 'GA', 'SUPER_ADMIN'] as const;
 export const RECALL_ACTION_ROLES = {
@@ -79,6 +79,8 @@ export function createEarlyRecallRoutes(db: Database, origin: string) {
         throw new HTTPException(403, { message: 'Anda tidak memiliki akses ke Early Recall ini.' });
       if (action === 'detail') return { item: await detail(tx, id!, true) };
       if (old && !allowedStatuses[action]?.includes(old.status)) throw new HTTPException(409, { message: 'Status Early Recall tidak sesuai aksi.' });
+      if (old && ['hr_validate','pm_approve','ga_start','travel_booked','confirm_return'].includes(action))
+        await requireIndependentReview(tx,actor.id,String(old.employee_id));
       if (old && ['reject','return_revision'].includes(action) &&
         (actor.role === 'HR' && old.status !== 'PENDING_HR_VALIDATION' || actor.role === 'PM' && old.status !== 'PENDING_PM_APPROVAL'))
         throw new HTTPException(403, { message: 'Tahap persetujuan bukan milik peran ini.' });

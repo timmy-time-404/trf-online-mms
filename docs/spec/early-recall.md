@@ -18,6 +18,8 @@ Cabang: `NEEDS_REVISION`, `REJECTED`, `CANCELLED`. Status akhir: `OS_GENERATED`,
 
 ## Aksi dan siapa yang boleh (aturan tombol di UI)
 
+API memeriksa PIC Employee pemilik akun, termasuk akun role terpisah. PIC tidak boleh memvalidasi, menyetujui, memulai proses GA, menandai tiket, atau mengonfirmasi kembali untuk Early Recall dirinya sendiri. PIC kosong/tidak aktif juga ditolak; pesan server ditampilkan pada dialog aksi. Gunakan PIC lain yang berwenang, tanpa skip tahap. Acknowledgement Employee sendiri tetap diperbolehkan. Migrasi `0030_independent_recall_review` juga memeriksa transisi positif saat fungsi SQL menulis riwayat; penolakan membatalkan seluruh transaksi termasuk TRF, OS dan notifikasi.
+
 | Aksi API | Peran | Status saat aksi |
 |---|---|---|
 | `create`, `update`, `submit` | HOD, PM, SUPER_ADMIN | `DRAFT`, `NEEDS_REVISION` |
