@@ -24,15 +24,15 @@ export function getNextStatus(current: TrfStatus, role: UserRole, action: Workfl
   return next;
 }
 
-interface Approver { role: string; department?: string | null; is_active?: boolean | null }
+interface Approver { role: string; department?: string | null; is_active?: boolean | null; accountEmployeeId?: string | null }
 export function findNextActiveStatus(target: string, _users: Approver[], _department?: string | null): TrfStatus {
   // D2: retain the waiting stage even if its approver is unavailable.
   // Keep the legacy selector signature for existing callers.
   void _users; void _department;
   return target as TrfStatus;
 }
-export function missingApprover(status: string, users: Approver[], department?: string | null) {
+export function missingApprover(status: string, users: Approver[], department?: string | null, employeeId?: string | null) {
   const role = ({ SUBMITTED:'ADMIN_DEPT', PENDING_APPROVAL:'HOD', HOD_APPROVED:'HR', HR_APPROVED:'PM', PM_APPROVED:'GA' } as Record<string,string>)[status];
-  return role && !users.some((user) => user.role===role && user.is_active!==false &&
+  return role && !users.some((user) => user.role===role && user.is_active!==false && (!employeeId || user.accountEmployeeId!==employeeId) &&
     (!['ADMIN_DEPT','HOD'].includes(role) || !!normalizeDepartment(department) && normalizeDepartment(user.department)===normalizeDepartment(department))) ? role : null;
 }

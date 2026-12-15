@@ -42,8 +42,8 @@ try {
   const cookies = new Map<string, string>();
   const addUser = async (key: string, role: UserRole, department: string, employeeId: string | null) => {
     const id = randomUUID(), token = randomBytes(32).toString('base64url');
-    await admin`insert into public.users(id,username,email,role,department,employee_id,is_active,must_change_password)
-      values (${id},${id},${id + '@example.invalid'},${role},${department},${employeeId},true,false)`;
+    await admin`insert into public.users(id,username,email,role,department,employee_id,account_employee_id,is_active,must_change_password)
+      values (${id},${id},${id + '@example.invalid'},${role},${department},${employeeId},${employeeId ?? stranger},true,false)`;
     if (employeeId) await admin`update public.employees set user_id=${id} where id=${employeeId}`;
     await admin`insert into public.app_sessions(user_id,token_hash,expires_at)
       values (${id},${createHash('sha256').update(token).digest('hex')},now()+interval '30 minutes')`;

@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import type { userInput } from './service.ts';
 
 // Explicit projection shared by every user-management response; never SELECT *.
-export const publicColumns = ['id', 'username', 'email', 'role', 'department', 'employee_id', 'is_active', 'must_change_password', 'created_at'];
+export const publicColumns = ['id', 'username', 'email', 'role', 'department', 'employee_id', 'account_employee_id', 'is_active', 'must_change_password', 'created_at'];
 // Account ownership survives username changes; employee_id remains the travel identity.
 const employeeMatch = (sql: Connection) => sql`(e.id=u.employee_id or e.user_id=u.id
   or e.id=u.account_employee_id)`;
@@ -24,7 +24,7 @@ export const employeeMapping = async (sql: Connection, employeeId: string, userI
 };
 export const insert = async (sql: Connection, input: z.output<typeof userInput>, passwordHash: string) => {
   const [row] = await sql`insert into public.users ${sql({ username: input.username, email: input.email,
-    role: input.role, department: input.department ?? null, employee_id: input.employee_id ?? null,
+    role: input.role, department: input.department ?? null, employee_id: input.employee_id ?? null, account_employee_id: input.account_employee_id ?? null,
     is_active: true, must_change_password: true, password_hash: passwordHash })} returning ${sql(publicColumns)}`;
   return row;
 };
@@ -41,6 +41,7 @@ export const active = async (sql: Connection, id: string, enabled: boolean) => {
 export function dto(row: Record<string, unknown>) {
   return { id: row.id, username: row.username, email: row.email, role: row.role,
     department: row.department ?? undefined, employeeId: row.employee_id ?? undefined,
+    accountEmployeeId: row.account_employee_id ?? undefined,
     is_active: row.is_active, isActive: row.is_active, mustChangePassword: row.must_change_password,
     createdAt: row.created_at };
 }

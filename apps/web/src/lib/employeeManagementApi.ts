@@ -27,6 +27,8 @@ export interface EmployeeManagementMasterData {
 }
 
 export interface EmployeeManagementRecord {
+  sourceInfo?: { companyCode: string; supervisorCode: string; supervisorName: string; siteName: string; plannedD1: string;
+    status: string; asOfDate: string | null; statusInfo: { code: string; dayNumber: number | null; estimated: boolean } } | null;
   role_accounts?: EmployeeRoleAccount[];
   employee_id: string;
   employee_code: string;

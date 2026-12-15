@@ -60,7 +60,16 @@ try {
     assert.ok(!/password_?hash/i.test(text), 'A response exposed a password hash');
     return response;
   };
-  const body = { username: randomUUID(), email: 'managed@example.invalid', role: 'HR' };
+  const body = { username: randomUUID(), email: 'managed@example.invalid', role: 'HR', account_employee_id: owner };
+  await admin`insert into employee_management_audit(operation_key,action,employee_id,employee_code_snapshot,actor_user_id,after_data)
+    values (${`EMPLOYEE_SOURCE:${randomUUID()}`},'UPDATE',${owner},'SOURCE-FIXTURE',${roleUsers.get('SUPER_ADMIN')!},
+      ${JSON.stringify({sourceAsOfDate:'2026-12-15',source:{companyCode:'DEMO',supervisorCode:'9000002',supervisorName:'Source Supervisor',siteName:'Source Site',plannedD1:'2026-12-26',status:'D23'}})}::jsonb)`;
+  const sourceList = await (await expectStatus(request('HR','/employee-management','POST',{action:'list'}),200)).json() as {
+    items:{employee_id:string;sourceInfo?:{status:string;asOfDate:string;statusInfo:{dayNumber:number}}}[]};
+  const sourceInfo = sourceList.items.find(row=>row.employee_id===owner)?.sourceInfo;
+  assert.equal(sourceInfo?.status,'D23');assert.equal(sourceInfo?.asOfDate,'2026-12-15');assert.equal(sourceInfo?.statusInfo.dayNumber,23);
+  await expectStatus(request('SUPER_ADMIN','/users','POST',{...body,account_employee_id:null}),400);
+  await expectStatus(request('SUPER_ADMIN','/users','POST',{...body,account_employee_id:randomUUID()}),400);
   await expectStatus(request(null,'/locations','POST',{name:'Test Site',code:'SITE-TEST'}),401);
   for (const role of USER_ROLES) {
     const response = await expectStatus(request(role,'/locations','POST',{name:`Site ${role}`,code:`SITE-${role}`}),
@@ -74,17 +83,22 @@ try {
   await expectStatus(request('HR','/locations','POST',{name:' ',code:'EMPTY'}),400);
   await expectStatus(request('HR','/locations','POST',{name:'Wrong type',code:'OTHER',type:'AIRPORT'}),400);
   const managed = await (await expectStatus(request('SUPER_ADMIN', '/users', 'POST', body), 201)).json() as {
-    user: { id: string; mustChangePassword: boolean }; temporaryPassword: string;
+    user: { id: string; mustChangePassword: boolean; accountEmployeeId: string }; temporaryPassword: string;
   };
   users.push(managed.user.id);
   assert.equal(managed.user.mustChangePassword, true);
-  assert.ok(typeof managed.temporaryPassword === 'string' && managed.temporaryPassword.length >= 24);
+  assert.equal(managed.user.accountEmployeeId, owner);
+  const [managedOwner] = await admin`select employee_code from employees where id=${owner}`;
+  assert.equal(managed.temporaryPassword, managedOwner!.employee_code, 'Linked role accounts start with their PIC Employee ID');
   const [secret] = await admin`select password_hash from public.users where id=${managed.user.id}`;
   assert.ok(secret);
   assert.ok(secret?.password_hash.startsWith('$argon2id$'));
   assert.ok(await verify(secret.password_hash, managed.temporaryPassword));
   const second = await (await expectStatus(request('SUPER_ADMIN', '/users', 'POST', { ...body, username: randomUUID(), email: 'second@example.invalid' }), 201)).json() as typeof managed;
-  users.push(second.user.id); assert.notEqual(managed.temporaryPassword === second.temporaryPassword, true);
+  users.push(second.user.id); assert.equal(second.temporaryPassword, managedOwner!.employee_code);
+  const [secondSecret] = await admin`select password_hash from users where id=${second.user.id}`;
+  assert.notEqual(secondSecret!.password_hash, secret.password_hash, 'Each account keeps an independently salted hash');
+  assert.ok(await verify(secondSecret!.password_hash, second.temporaryPassword));
   const managementPaths = ['/users', '/employees', '/hotels', '/reference', '/locations?keyword=WP3&type=CITY', '/notifications', '/dashboard/stats', '/dashboard/weekly'];
   for (const path of managementPaths) await expectStatus(request(null, path), 401);
   for (const role of USER_ROLES) {
@@ -115,7 +129,7 @@ try {
     await expectStatus(request(role, '/notifications/read-all', 'POST', { userId: managed.user.id }), 200);
   }
   const listed = await (await expectStatus(request('SUPER_ADMIN', '/users'), 200)).text();
-  assert.ok(!listed.includes('temporaryPassword') && !listed.includes(managed.temporaryPassword));
+  assert.ok(!listed.includes('temporaryPassword') && !listed.includes(secret.password_hash) && !listed.includes('passwordHash'));
   await expectStatus(request('SUPER_ADMIN', '/users', 'POST', body), 409);
   // 0015: one email may serve several accounts; only the username must be unique.
   const sharedEmail = await (await expectStatus(request('SUPER_ADMIN', '/users', 'POST', { ...body, username: randomUUID() }), 201)).json() as typeof managed;

@@ -6,6 +6,7 @@ import { jsonBody, parse, protectedRoutes, type Database } from '../../http.ts';
 import { actionBody, date, optionalText, requireChangedPassword, rpc, text } from '../operations.ts';
 import { relatedRoleAccounts, prepareDepartmentTransfer, applyDepartmentTransfer } from './departmentTransfer.ts';
 import { lockAdminAvailability } from '../users/adminGuard.ts';
+import { parseSourceStatus, type ImportRow } from '../../db/employee-import.ts';
 
 export const EMPLOYEE_ACTION_ROLES = Object.fromEntries(
   ['master_data', 'list', 'create', 'update', 'set_active', 'reset_password'].map((action) => [action, ['HR', 'SUPER_ADMIN'] as const]),
@@ -38,7 +39,15 @@ export function createEmployeeManagementRoutes(db: Database, origin: string) {
         const dates = new Map(ids.length ? (await tx<{ id: string; birth_date: string | null }[]>`
           select id,birth_date::text from public.employees where id in ${tx(ids)}`).map((row) => [row.id, row.birth_date]) : []);
         const accounts=await relatedRoleAccounts(tx,ids);
+        const sources = new Map(ids.length ? (await tx<{ employee_id: string; after_data: { source: ImportRow['source']; sourceAsOfDate?: string } }[]>`
+          select distinct on (employee_id) employee_id,after_data from public.employee_management_audit
+          where employee_id in ${tx(ids)} and operation_key like 'EMPLOYEE_SOURCE:%' and jsonb_typeof(after_data->'source')='object'
+          order by employee_id,created_at desc,operation_key desc`).map(row => [row.employee_id, {
+            ...row.after_data.source, asOfDate: row.after_data.sourceAsOfDate ?? null,
+            statusInfo: parseSourceStatus(String(row.after_data.source.status ?? '')),
+          }]) : []);
         return { ...listed, items: (listed.items ?? []).map((record) => ({ ...record, birth_date: dates.get(record.employee_id) ?? null,
+          sourceInfo: sources.get(record.employee_id) ?? null,
           role_accounts:accounts.filter(account=>account.owner_id===record.employee_id).map(account=>({id:account.id,username:account.username,
             role:account.role,department:account.department,isActive:account.is_active})) })) };
       }

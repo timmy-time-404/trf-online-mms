@@ -17,13 +17,14 @@ test('User Management directs employee onboarding and requires a scoped HOD depa
   const username = `hod_issue_69_${Date.now()}`;
   await dialog.getByPlaceholder('johndoe').fill(username);
   await dialog.getByPlaceholder('john@example.com').fill(`${username}@example.invalid`);
-  await dialog.locator('select').selectOption('HOD');
+  await dialog.getByLabel('Role', { exact: true }).selectOption('HOD');
   await dialog.getByPlaceholder('e.g. IT, HR, Finance').fill('   ');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toBeVisible();
   await expect(page.getByText('Department wajib diisi untuk akun HOD atau ADMIN_DEPT.')).toBeVisible();
 
   await dialog.getByPlaceholder('e.g. IT, HR, Finance').fill('HRMD');
+  await dialog.getByLabel('Employee pemilik akun (PIC)', { exact: false }).selectOption({ index: 1 });
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('dialog', { name: 'Akun berhasil dibuat' })).toBeVisible();
   await page.getByRole('button', { name: 'Selesai' }).click();

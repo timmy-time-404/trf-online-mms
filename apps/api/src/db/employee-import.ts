@@ -8,7 +8,7 @@ import { normalizeIndonesianPhone } from '@trf/shared';
 export const IMPORT_ROLES = ['EMPLOYEE', 'ADMIN_DEPT', 'HOD', 'HR', 'PM', 'GA'] as const;
 export type ImportRole = (typeof IMPORT_ROLES)[number];
 
-/** Owner decision 2026-12-07: the roster follows the grade interval. */
+/** Legacy templates without roster_code use the grade mapping; explicit source rosters win. */
 const ROSTER_BY_GRADE: Record<string, string> = {
   gm: '4:2', srmanager: '4:2', manager: '4:2',
   asstmgr: '5:2', asstmanager: '5:2',
@@ -17,6 +17,7 @@ const ROSTER_BY_GRADE: Record<string, string> = {
   nonstaff: '10:2',
 };
 export const rosterForGrade = (grade: string) => ROSTER_BY_GRADE[grade.toLowerCase().replace(/[^a-z]/g, '')];
+const ROSTER_CODES = new Set(['4:2', '5:2', '6:2', '8:2', '10:2']);
 
 const REQUIRED = ['employee_id', 'employee_name', 'department', 'position_title', 'first_join_date',
   'phone', 'email', 'grade_interval'] as const;
@@ -26,6 +27,7 @@ export interface ImportRow {
   employeeCode: string; name: string; department: string; section: string; jobTitle: string;
   joinDate: string; phone: string; email: string; pointOfHire: string; grade: string;
   rosterCode: string; role: ImportRole;
+  source: { companyCode: string; supervisorCode: string; supervisorName: string; siteName: string; plannedD1: string; status: string };
 }
 
 /** RFC 4180 CSV. The delimiter is taken from the header: Excel in Indonesian locale writes ";". */
@@ -58,11 +60,18 @@ export const normalizePhone = (value: string) => {
   return normalized ? `0${normalized.slice(2)}` : '';
 };
 
-const isDate = (value: string) => {
+export const isImportDate = (value: string) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 };
+
+export function parseSourceStatus(value: string) {
+  const match = /^(TRO|TRI|TO|TI|FB|OS|AL|BT|D)(\d+)?(?:\s*\(estimasi\))?$/i.exec(value.trim());
+  const code = match?.[1]?.toUpperCase();
+  return { code: code === 'TRO' ? 'TO' : code === 'TRI' ? 'TI' : code ?? 'UNKNOWN',
+    dayNumber: match?.[2] ? Number(match[2]) : null, estimated: /estimasi/i.test(value) };
+}
 
 export function validateImport(text: string): { rows: ImportRow[]; errors: string[]; warnings: string[] } {
   const [header, ...body] = parseCsv(text);
@@ -87,20 +96,28 @@ export function validateImport(text: string): { rows: ImportRow[]; errors: strin
     for (const name of ['employee_name', 'department', 'position_title'] as const)
       if (!get(name)) problems.push(`${name} kosong`);
     const joinDate = get('first_join_date');
-    if (!isDate(joinDate)) problems.push(`first_join_date "${joinDate}" harus YYYY-MM-DD`);
+    if (!isImportDate(joinDate)) problems.push(`first_join_date "${joinDate}" harus YYYY-MM-DD`);
     const phone = normalizePhone(get('phone'));
     if (!/^0\d{8,13}$/.test(phone)) problems.push(`phone "${get('phone')}" tidak valid`);
     const email = get('email').toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) problems.push(`email "${email}" tidak valid`);
     const grade = get('grade_interval');
-    const rosterCode = rosterForGrade(grade);
-    if (!rosterCode) problems.push(`grade_interval "${grade}" tidak dikenal`);
+    const explicitRoster = columns.includes('roster_code');
+    const rosterCode = explicitRoster ? get('roster_code') : rosterForGrade(grade);
+    if (explicitRoster && !ROSTER_CODES.has(rosterCode!)) problems.push(`roster_code "${rosterCode}" harus 4:2, 5:2, 6:2, 8:2, atau 10:2`);
+    else if (!rosterCode) problems.push(`grade_interval "${grade}" tidak dikenal`);
+    const source = { companyCode: get('company_id'), supervisorCode: get('supervisor_id'), supervisorName: get('supervisor_name'),
+      siteName: get('site_location_id'), plannedD1: get('planned_d1'), status: get('employee_status') };
+    if (source.plannedD1 && !isImportDate(source.plannedD1)) problems.push(`Planned_D1 "${source.plannedD1}" harus YYYY-MM-DD`);
+    if (source.plannedD1 && !source.siteName) problems.push('site_location_id wajib bila Planned_D1 diisi');
+    if (source.supervisorCode && !/^\d{7}$/.test(source.supervisorCode)) problems.push('supervisor_id harus 7 digit');
+    if (Object.values(source).some(value => value.length > 200)) problems.push('Kolom sumber maksimal 200 karakter');
     const roleValue = get('app_role').toUpperCase() || 'EMPLOYEE';
     if (!(IMPORT_ROLES as readonly string[]).includes(roleValue)) problems.push(`app_role "${roleValue}" tidak dikenal`);
     if (problems.length) { errors.push(`Baris ${line}: ${problems.join('; ')}.`); return; }
     rows.push({ line, employeeCode, name: get('employee_name'), department: get('department'), section: get('section'),
       jobTitle: get('position_title'), joinDate, phone, email, pointOfHire: get('point_of_hire'), grade,
-      rosterCode: rosterCode!, role: roleValue as ImportRole });
+      rosterCode: rosterCode!, role: roleValue as ImportRole, source });
   });
   // Without a HOD and an Admin Dept, TRFs of a department stop at the first step.
   // Grouped like normalize_department (D6): case and surrounding spaces do not matter.

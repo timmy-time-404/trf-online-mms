@@ -18,7 +18,7 @@ export const createTRFService = (db: ReturnType<typeof openDatabase>) => ({
   list: async (actor: Actor, createdFrom?: string) => {
     const users = actor.role==='SUPER_ADMIN' ? await activeApprovers(db) : [];
     return (await repo.listRows(db, actor, undefined, createdFrom)).map((row) => ({...repo.trfDTO(row),
-      ...(actor.role==='SUPER_ADMIN' ? { blockedBy: missingApprover(row.status,users,row.department) } : {}) }));
+      ...(actor.role==='SUPER_ADMIN' ? { blockedBy: missingApprover(row.status,users,row.department,row.employee_id) } : {}) }));
   },
   context: async (actor: Actor) => ({ employees: (await repo.formEmployees(db, actor)).map(repo.employeeDTO) }),
   detail: async (actor: Actor, id: string) => {
@@ -28,7 +28,7 @@ export const createTRFService = (db: ReturnType<typeof openDatabase>) => ({
       ...(row.status === 'CANCELLED' ? { cancellation: await repo.findCancellation(db, id) ?? null } : {}) };
     // Same held-TRF hint as the list, so SUPER_ADMIN sees it on the detail endpoint too (#16).
     if (actor.role !== 'SUPER_ADMIN') return detail;
-    return { ...detail, blockedBy: missingApprover(row.status, await activeApprovers(db), row.department) ?? null };
+    return { ...detail, blockedBy: missingApprover(row.status, await activeApprovers(db), row.department,row.employee_id) ?? null };
   },
   /**
    * Creates a TRF. With an `Idempotency-Key`, a retried or double-clicked submit returns the

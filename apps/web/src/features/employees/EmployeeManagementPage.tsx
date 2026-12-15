@@ -1114,6 +1114,9 @@ React.FC = () => {
                                 required
                               </p>
                             )}
+                            {employee.sourceInfo?.status && <p className="mt-2 text-xs text-gray-600">
+                              Sumber HR {formatDate(employee.sourceInfo.asOfDate)}: <span className="font-medium">{employee.sourceInfo.status}</span>
+                            </p>}
                           </td>
 
                           <td className="px-3 py-4">
@@ -1286,7 +1289,7 @@ React.FC = () => {
             <DialogDescription>
               {formDialog?.mode ===
               'CREATE'
-                ? 'Employee, akun login, roster assignment, dan PLANNED cycle dibuat secara atomic.'
+                ? 'Data Employee, akun login, roster dan jadwal awal dibuat bersama. Kedatangan aktual dikonfirmasi terpisah.'
                 : 'Employee ID bersifat mutlak dan tidak dapat diubah.'}
             </DialogDescription>
           </DialogHeader>
@@ -1298,6 +1301,16 @@ React.FC = () => {
               }
               className="space-y-6"
             >
+              {formDialog.employee?.sourceInfo && <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+                <p className="font-medium">Data HR per {formatDate(formDialog.employee.sourceInfo.asOfDate)}</p>
+                <dl className="mt-2 grid gap-2 sm:grid-cols-2">
+                  <div><dt className="font-medium">Status sumber</dt><dd>{formDialog.employee.sourceInfo.status || 'Belum diisi'}</dd></div>
+                  <div><dt className="font-medium">SITE sumber</dt><dd>{formDialog.employee.sourceInfo.siteName || 'Belum diisi'}</dd></div>
+                  <div><dt className="font-medium">Planned D1 sumber</dt><dd>{formatDate(formDialog.employee.sourceInfo.plannedD1)}</dd></div>
+                  <div><dt className="font-medium">Atasan pada sumber HR</dt><dd>{formDialog.employee.sourceInfo.supervisorName || 'Belum diisi'}</dd></div>
+                </dl>
+                <p className="mt-3">Tinjau makna tanggal sumber dan konfirmasikan pergerakan aktual sesuai kejadian. Status estimasi tetap memerlukan verifikasi HR.</p>
+              </div>}
               <div className="rounded-lg border bg-gray-50 p-4">
                 <div className="mb-4 flex items-center gap-2">
                   <UserRound className="h-4 w-4 text-blue-600" />

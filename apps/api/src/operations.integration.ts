@@ -41,11 +41,13 @@ try {
     values ('TEST-EMPLOYEE','Dummy EMPLOYEE','HRMD','082398454988','employee_dummy@example.invalid') returning id`;
   const [other] = await admin`insert into public.employees(employee_code,employee_name,department,phone)
     values ('WP4-OTHER','Other Department','Survey','087896323613') returning id`;
+  const [pic] = await admin`insert into public.employees(employee_code,employee_name,department)
+    values ('WP4-PIC','Role Account PIC','Approver Fixtures') returning id`;
   for (const role of USER_ROLES) {
     const id = randomUUID(), token = randomBytes(32).toString('base64url');
-    await admin`insert into public.users(id,username,email,role,department,employee_id,password_hash,is_active,must_change_password)
+    await admin`insert into public.users(id,username,email,role,department,employee_id,password_hash,account_employee_id,is_active,must_change_password)
       values (${id},${role === 'EMPLOYEE' ? 'employee_dummy' : id},${role === 'EMPLOYEE' ? 'employee_dummy@example.invalid' : id + '@example.invalid'},
-        ${role},'HRMD',${role === 'EMPLOYEE' ? owner!.id : null},${passwordHash},true,false)`;
+        ${role},'HRMD',${role === 'EMPLOYEE' ? owner!.id : null},${passwordHash},${role === 'EMPLOYEE' ? owner!.id : pic!.id},true,false)`;
     userIds.set(role,id); cookies.set(role,'__Host-trf-session=' + token);
     await admin`insert into public.app_sessions(user_id,token_hash,expires_at)
       values (${id},${createHash('sha256').update(token).digest('hex')},now()+interval '30 minutes')`;

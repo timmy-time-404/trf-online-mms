@@ -11,10 +11,11 @@ import * as repo from './repository.ts';
 import { assertAdminAvailable, assertAdminRemains, lockAdminAvailability } from './adminGuard.ts';
 
 export const userInput = z.object({ username: z.string().trim().min(1).max(128), email: z.email().max(254),
-  role: userRoleSchema, department: z.string().max(200).nullable().optional(), employee_id: z.uuid().nullable().optional() }).strict();
+  role: userRoleSchema, department: z.string().max(200).nullable().optional(), employee_id: z.uuid().nullable().optional(),
+  account_employee_id: z.uuid().nullable().optional() }).strict();
 export const userPatch = userInput.partial().refine((input) => Object.keys(input).length > 0, 'Tidak ada perubahan.');
 async function assertRolePrerequisites(db: Connection, final: { role: z.output<typeof userRoleSchema>;
-  department?: string | null; employee_id?: string | null }, userId?: string) {
+  department?: string | null; employee_id?: string | null; account_employee_id?: string | null }, userId?: string) {
   if (final.role === 'HOD' || final.role === 'ADMIN_DEPT') {
     if (!final.department?.trim()) throw new HTTPException(400, {
       message: 'Department wajib diisi untuk akun HOD atau ADMIN_DEPT.',
@@ -22,8 +23,17 @@ async function assertRolePrerequisites(db: Connection, final: { role: z.output<t
   }
   if (final.role !== 'EMPLOYEE') {
     if (final.employee_id) throw new HTTPException(400, { message: 'Pemetaan employee hanya untuk role EMPLOYEE.' });
+    if (!final.account_employee_id && final.role !== 'SUPER_ADMIN')
+      throw new HTTPException(400, { message: 'Pilih Employee pemilik akun role (PIC). Satu akun hanya untuk satu orang.' });
+    if (final.account_employee_id) {
+      const [owner] = await db`select id,is_active,employee_code from public.employees where id=${final.account_employee_id} for share`;
+      if (!owner?.is_active) throw new HTTPException(400, { message: 'PIC harus Employee aktif yang terdaftar.' });
+      return owner;
+    }
     return;
   }
+  if (final.account_employee_id && final.account_employee_id !== final.employee_id)
+    throw new HTTPException(400, { message: 'Pemilik akun EMPLOYEE harus karyawan yang sama.' });
   if (!userId) throw new HTTPException(400, { message: 'Buat akun EMPLOYEE melalui onboarding di halaman Employees.' });
   if (!final.employee_id) throw new HTTPException(400, { message: 'Akun EMPLOYEE harus terhubung ke employee yang sah.' });
   const { employee, claim } = await repo.employeeMapping(db, final.employee_id, userId);
@@ -33,10 +43,10 @@ async function assertRolePrerequisites(db: Connection, final: { role: z.output<t
 export const createUsersService = (db: Database) => ({
   list: async () => (await repo.list(db)).map(repo.dto),
   create: async (actor: Actor, input: z.output<typeof userInput>) => {
-    await assertRolePrerequisites(db, input);
-    const temporaryPassword = randomBytes(18).toString('base64url');
-    const passwordHash = await hash(temporaryPassword);
     return db.begin(async (tx) => {
+      const owner = await assertRolePrerequisites(tx, input);
+      const temporaryPassword = owner ? String(owner.employee_code) : randomBytes(18).toString('base64url');
+      const passwordHash = await hash(temporaryPassword);
       const user = found(await repo.insert(tx, input, passwordHash));
       await writeAdminAudit(tx, actor, 'USER', String(user.id), 'CREATE', null, user);
       return { user: repo.dto(user), temporaryPassword };
@@ -46,9 +56,11 @@ export const createUsersService = (db: Database) => ({
     await lockAdminAvailability(tx);
     const before = found(await repo.find(tx, id, true));
     const final = { role: input.role ?? before.role, department: input.department === undefined ? before.department : input.department,
-      employee_id: input.employee_id === undefined ? before.employee_id : input.employee_id };
+      employee_id: input.employee_id === undefined ? before.employee_id : input.employee_id,
+      account_employee_id: input.account_employee_id === undefined ? before.account_employee_id : input.account_employee_id };
     if (before.role === 'EMPLOYEE' && final.role !== 'EMPLOYEE')
       throw new HTTPException(400, { message: 'Perubahan role akun EMPLOYEE harus melalui pengelolaan employee.' });
+    if (before.role === 'SUPER_ADMIN' && before.is_active && final.role !== 'SUPER_ADMIN') await assertAdminRemains(tx, id, true);
     await assertRolePrerequisites(tx, final, id);
     if (input.username !== undefined) {
       const [collision] = await tx`select 1 from public.employees e where starts_with(${input.username},e.employee_code || '.')
@@ -56,6 +68,8 @@ export const createUsersService = (db: Database) => ({
       if (collision) throw new HTTPException(409, { message: 'Username menyerupai akun employee lain. Gunakan nama login yang berbeda.' });
     }
     const user = found(await repo.update(tx, id, input));
+    if (before.account_employee_id !== user.account_employee_id || before.role !== user.role || before.department !== user.department)
+      await tx`update public.app_sessions set revoked_at=now(),revoke_reason='ACCOUNT_ASSIGNMENT_CHANGED' where user_id=${id} and revoked_at is null`;
     if (before.role === 'SUPER_ADMIN' && before.is_active) await assertAdminAvailable(tx);
     await writeAdminAudit(tx, actor, 'USER', id, 'UPDATE', before, user);
     return repo.dto(user);

@@ -68,6 +68,22 @@ try {
       (select count(*)::int from public.notification_outbox where trf_id=${id}) as outbox`;
     return row;
   };
+  // Separate role usernames still belong to the same person and cannot review that person's TRF.
+  for (const [role, status, endpoint, body] of [
+    ['ADMIN_DEPT', 'SUBMITTED', 'verify', { decision: 'YES' }],
+    ['HOD', 'PENDING_APPROVAL', 'approve', {}],
+    ['HR', 'HOD_APPROVED', 'approve', { lumpsum: { amount: 75_000 } }],
+    ['PM', 'HR_APPROVED', 'approve', {}],
+    ['GA', 'PM_APPROVED', 'process', {}],
+  ] as const) {
+    const roleUser = users.get(role)!;
+    const previousOwner = employees.get(role)!;
+    await admin`update users set account_employee_id=${employees.get('EMPLOYEE')!} where id=${roleUser}`;
+    const ownRequest = await fixture(status);
+    await expectStatus(request(role, ownRequest, endpoint, body), 403);
+    assert.deepEqual(await counts(ownRequest), { history: 0, outbox: 0 });
+    await admin`update users set account_employee_id=${previousOwner} where id=${roleUser}`;
+  }
   const assertMutation = async (id: string, status: string, role: UserRole) => {
     const [row] = await admin`select * from public.trfs where id=${id}`;
     assert.equal(row?.status, status);
@@ -288,12 +304,15 @@ try {
     await assertMutation(id, 'PENDING_APPROVAL', 'ADMIN_DEPT');
   }
   await admin`update public.users set is_active=true,department=' HRMD '`;
-  // Username fallback applies only when both travel identity and account ownership are absent.
+  // A legacy role account without a named PIC cannot approve until its ownership is repaired.
   await admin`update public.users set employee_id=null,account_employee_id=null where id=${users.get('PM')!}`;
   const fallback = await fixture('HR_APPROVED');
+  await expectStatus(request('PM', fallback, 'approve'), 403);
+  assert.deepEqual(await counts(fallback), { history: 0, outbox: 0 });
+  await admin`update public.users set account_employee_id=${employees.get('PM')!} where id=${users.get('PM')!}`;
   await expectStatus(request('PM', fallback, 'approve'), 200);
   const [fallbackHistory] = await admin`select changed_by_name from public.status_history where trf_id=${fallback}`;
-  assert.equal(fallbackHistory?.changed_by_name, 'WP2_PM');
+  assert.equal(fallbackHistory?.changed_by_name, 'Actor PM');
   // Queue is scoped by the session, including normalized department and no SUPER_ADMIN approve queue.
   const queueIds = new Map<string, string>();
   for (const status of ['SUBMITTED', 'PENDING_APPROVAL', 'HOD_APPROVED', 'HR_APPROVED', 'PM_APPROVED']) queueIds.set(status, await fixture(status));
