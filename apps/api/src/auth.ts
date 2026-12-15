@@ -71,10 +71,10 @@ export const createAuthRoutes = (db: Database, origin: string) => {
         : !(valid && user?.is_active === true) || !user ? { denied: true } as const
         : await db.begin(async (tx) => {
           const employees = await lockLinkedEmployees(tx,user.id);
-          // Re-check under a row lock: deactivation or a password change that happened during the
-          // password check must win, or the new session would survive the session revocation.
+          // Re-check under a row lock: identity, activation and password changes during
+          // verification must win before a session can be issued.
           const [current] = await tx<Account[]>`select * from public.users where id=${user.id} for update`;
-          if (current?.is_active !== true || current.password_hash !== user.password_hash
+          if (current?.is_active !== true || current.username !== username || current.password_hash !== user.password_hash
             || employees.some(employee => !employee.is_active)) return { denied: true } as const;
           // Q3b/D17: a temporary password (the employee ID) unused for 7 days no longer works; HR resets it.
           const issued = current.temporary_password_set_at;
@@ -88,7 +88,7 @@ export const createAuthRoutes = (db: Database, origin: string) => {
           const token = randomBytes(32).toString('base64url');
           const [session] = await tx`insert into public.app_sessions(user_id, token_hash, expires_at)
             values (${user.id}, ${digest(token)}, now() + interval '30 minutes') returning expires_at`;
-          return { user: { ...publicUser(user), ...await phoneStatus(tx, user.id) }, token, expiresAt: session?.expires_at };
+          return { user: { ...publicUser(current), ...await phoneStatus(tx, user.id) }, token, expiresAt: session?.expires_at };
         });
       if (reserved && 'denied' in result && user) {
         await db`update public.app_login_attempts set user_id=${user.id} where id=${reserved}`;
