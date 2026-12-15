@@ -12,7 +12,7 @@ export const optionalText = z.string().trim().nullish().transform((v) => v || nu
 export const date = z.iso.date();
 export const optionalId = z.preprocess((v) => v === '' ? null : v, z.uuid().nullish().transform((v) => v ?? null));
 export const today = businessDate;
-export async function requireIndependentReview(tx: Transaction, actorId: string, employeeId: string) {
+export async function requireReviewerOwnership(tx: Transaction, actorId: string, employeeId: string) {
   await rpc(tx,'require_independent_employee_reviewer',{p_actor_user_id:actorId,p_employee_id:employeeId});
 }
 export function authorize(actor: Actor, roles: readonly UserRole[]) {

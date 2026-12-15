@@ -58,7 +58,7 @@ export interface EarlyRecallHistoryRecord {
   changed_by_user_id?: string | null;
   changed_by_role?: string | null;
   remarks?: string | null;
-  metadata: Record<
+  metadata: {reviewContext?: {selfProcessing:boolean}} & Record<
     string,
     unknown
   >;
