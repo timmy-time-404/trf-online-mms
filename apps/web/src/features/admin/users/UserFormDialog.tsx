@@ -13,7 +13,8 @@ import { toast } from "sonner";
 import { Link } from "react-router-dom";
 
 // ✅ 1. IMPORT TIPE USER
-import type { User, UserRole } from "@/types";
+import type { Employee, User, UserRole } from "@/types";
+import { apiRequest } from '@/api/client';
 
 // ✅ 2. HILANGKAN ANY PADA PROPS
 interface Props {
@@ -28,6 +29,9 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
   const isEdit = !!user;
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [temporaryPassword, setTemporaryPassword] = useState<string | null>(null);
+  const [picOptions, setPicOptions] = useState<Employee[]>([]);
+  const [picLoading, setPicLoading] = useState(false);
+  const [picError, setPicError] = useState(false);
   const closeDialog = (nextOpen: boolean) => { if (!nextOpen) setTemporaryPassword(null); onOpenChange(nextOpen); };
 
   // ✅ 3. TIPE STATE FORM TEGAS AGAR USEEFFECT TIDAK ERROR
@@ -36,11 +40,13 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
     email: string;
     role: UserRole;
     department: string;
+    account_employee_id: string;
   }>({
     username: "",
     email: "",
     role: "HR",
     department: "",
+    account_employee_id: "",
   });
 
   useEffect(() => {
@@ -50,6 +56,7 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
         email: user.email,
         role: user.role,
         department: user.department || "",
+        account_employee_id: user.accountEmployeeId || user.employeeId || "",
       });
     } else {
       setForm({
@@ -57,9 +64,19 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
         email: "",
         role: "HR",
         department: "",
+        account_employee_id: "",
       });
     }
   }, [user, open]);
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setPicLoading(true); setPicError(false);
+    apiRequest<Employee[]>('/employees').then((employees) => { if (!cancelled) setPicOptions(employees); })
+      .catch(() => { if (!cancelled) { setPicOptions([]); setPicError(true); } })
+      .finally(() => { if (!cancelled) setPicLoading(false); });
+    return () => { cancelled = true; };
+  }, [open]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,13 +84,18 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
       toast.error('Department wajib diisi untuk akun HOD atau ADMIN_DEPT.');
       return;
     }
+    if (!['EMPLOYEE', 'SUPER_ADMIN'].includes(form.role) && !form.account_employee_id) {
+      toast.error('Pilih Employee pemilik akun role (PIC). Satu akun hanya untuk satu orang.');
+      return;
+    }
+    const input = { ...form, account_employee_id: form.account_employee_id || null };
     setIsSubmitting(true);
     try {
       if (isEdit && user) {
-        await updateUser(user.id, form);
+        await updateUser(user.id, input);
         toast.success("User berhasil diperbarui.");
       } else {
-        const password = await createUser(form);
+        const password = await createUser(input);
         setTemporaryPassword(password);
         toast.success("User berhasil dibuat.");
         return;
@@ -128,8 +150,9 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium">Role</label>
+            <label htmlFor="user-role" className="text-sm font-medium">Role</label>
             <select
+              id="user-role"
               className="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm"
               value={form.role}
               onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })}
@@ -144,6 +167,21 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
               <option value="SUPER_ADMIN">SUPER_ADMIN</option>
             </select>
           </div>
+
+          {form.role !== 'EMPLOYEE' && <div className="space-y-2">
+            <label htmlFor="user-pic" className="text-sm font-medium">Employee pemilik akun (PIC){form.role !== 'SUPER_ADMIN' && ' *'}</label>
+            <select id="user-pic" className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              value={form.account_employee_id} onChange={(event) => setForm({ ...form, account_employee_id: event.target.value })}
+              disabled={isEdit || picLoading || picError}>
+              <option value="">{picLoading ? 'Memuat Employee...' : 'Pilih PIC resmi'}</option>
+              {picOptions.map((employee) => <option key={employee.id} value={employee.id}>
+                {employee.employeeName} · {employee.employeeCode} · {employee.department}
+              </option>)}
+            </select>
+            <p className="text-sm text-gray-600">Akun Employee tetap untuk pengajuan pribadi. Akun role dipegang satu PIC dan tidak boleh memproses pengajuannya sendiri.</p>
+            {isEdit && <p className="text-sm text-gray-600">PIC akun ini tetap. Untuk pengganti, nonaktifkan akun lama dan buat akun role baru agar kredensial serta riwayat tiap orang tetap terpisah.</p>}
+            {picError && <p role="alert" className="text-sm text-red-700">Daftar PIC gagal dimuat. Tutup lalu buka kembali formulir untuk mencoba lagi.</p>}
+          </div>}
 
           <div className="space-y-2">
             <label className="text-sm font-medium">Department{(form.role === 'HOD' || form.role === 'ADMIN_DEPT') && ' *'}</label>
@@ -164,7 +202,7 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={isSubmitting}>
+            <Button type="submit" disabled={isSubmitting || (form.role !== 'EMPLOYEE' && (picLoading || picError))}>
               {isSubmitting ? "Saving..." : "Save"}
             </Button>
           </DialogFooter>

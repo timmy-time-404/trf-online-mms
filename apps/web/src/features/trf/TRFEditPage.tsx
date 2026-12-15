@@ -1,5 +1,6 @@
 import LateSubmissionField from './components/LateSubmissionField';
 import { businessDate } from '@trf/shared';
+import { canEditTRF, isTRFOwner, isCreatingDraftAdmin } from '@/lib/trfPermissions';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -133,8 +134,7 @@ const TRFEditPage: React.FC = () => {
     );
   }
 
-  const isEmployeeEditableStatus = trf.status === 'DRAFT' || trf.status === 'NEEDS_REVISION';
-  const isEditable = (isEmployeeEditableStatus && currentUser?.employeeId===trf.employeeId) || isEditApproveMode;
+  const isEditable = canEditTRF(currentUser,trf) || isEditApproveMode;
 
   if (!isEditable) {
     return (
@@ -454,7 +454,9 @@ const TRFEditPage: React.FC = () => {
       <LateSubmissionField start={purposeEntries[0]?.startDate} value={lateSubmissionReason} onChange={setLateSubmissionReason}
         submissionDate={isEditApproveMode && purposeEntries[0]?.startDate === (trf.purposeEntries?.[0]?.startDate ?? trf.startDate)
           ? trf.urgencyReferenceDate ?? (trf.submittedAt ? businessDate(new Date(trf.submittedAt)) : undefined) : undefined} />
-      {trf.status==='DRAFT' && <Button disabled={isSubmitting} onClick={()=>void handleSubmit(true)}>Kirim</Button>}
+      {isCreatingDraftAdmin(currentUser,trf) && !isTRFOwner(currentUser,trf) &&
+        <p className="text-sm text-gray-600">Anda membantu mengelola draft ini. Employee pemilik pengajuan yang mengirimkannya untuk verifikasi.</p>}
+      {trf.status==='DRAFT' && isTRFOwner(currentUser,trf) && <Button disabled={isSubmitting} onClick={()=>void handleSubmit(true)}>Kirim</Button>}
       <ConfirmDialog
         open={submitDialogOpen}
         onOpenChange={setSubmitDialogOpen}

@@ -27,6 +27,9 @@ export interface EmployeeManagementMasterData {
 }
 
 export interface EmployeeManagementRecord {
+  sourceInfo?: { companyCode: string; supervisorCode: string; supervisorName: string; siteName: string; plannedD1: string;
+    status: string; asOfDate: string | null; statusInfo: { code: string; dayNumber: number | null; estimated: boolean } } | null;
+  role_accounts?: EmployeeRoleAccount[];
   employee_id: string;
   employee_code: string;
   employee_name: string;
@@ -121,25 +124,37 @@ export interface EmployeeManagementProfileInput {
   section?: string;
   jobTitle: string;
   joinDate: string;
-  /** Optional, kept on record only. The first password is the employee ID. */
-  birthDate?: string;
+  /** Omit to preserve an existing value, null to clear it. The first password is the employee ID. */
+  birthDate?: string | null;
   pointOfHire?: string;
 
-  rosterCode: string;
-  siteLocationId: string;
-  plannedD1: string;
 }
 
 export interface CreateEmployeeOnboardingInput
   extends EmployeeManagementProfileInput {
   operationKey: string;
   employeeCode: string;
+  rosterCode: string;
+  siteLocationId: string;
+  plannedD1: string;
 }
 
 export interface UpdateEmployeeManagementInput
   extends EmployeeManagementProfileInput {
   operationKey: string;
   employeeId: string;
+  roleDecisions?: EmployeeRoleDecision[];
+  rosterCode?: string;
+  siteLocationId?: string;
+  plannedD1?: string;
+}
+
+export interface EmployeeRoleAccount {
+  id:string; username:string; role:import('@/types').UserRole; department:string|null; isActive:boolean;
+}
+export interface EmployeeRoleDecision {
+  userId:string; role:import('@/types').UserRole; department:string|null; isActive:boolean;
+  action:'MOVE'|'KEEP'|'DEACTIVATE'; remarks:string;
 }
 
 export interface SetEmployeeActiveInput {

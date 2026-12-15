@@ -18,3 +18,12 @@ export async function assertAdminRemains(sql: Connection, userId: string, removi
     message: 'SUPER_ADMIN aktif terakhir tidak dapat dinonaktifkan atau diturunkan. Aktifkan SUPER_ADMIN lain dahulu.',
   });
 }
+
+/** Check the resulting identity inside the same transaction, before committing a user patch. */
+export async function assertAdminAvailable(sql: Connection) {
+  const [row] = await sql`select 1 from public.users u
+    where u.role='SUPER_ADMIN' and u.is_active=true and ${employeeAccountActive(sql)} limit 1`;
+  if (!row) throw new HTTPException(409, {
+    message: 'Perubahan ini menghilangkan SUPER_ADMIN aktif terakhir. Aktifkan SUPER_ADMIN lain dahulu.',
+  });
+}

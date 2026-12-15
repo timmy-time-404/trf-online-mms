@@ -40,7 +40,7 @@ try {
   for (const role of USER_ROLES) {
     const id = randomUUID(), token = randomBytes(32).toString('base64url');
     await admin`insert into public.users(id,username,email,role,department,employee_id,is_active,must_change_password)
-      values (${id},${id},${id + '@example.invalid'},${role},'HRMD',${role === 'EMPLOYEE' ? owner : null},true,false)`;
+      values (${id},${id},${id + '@example.invalid'},${role},'HRMD',${role === 'EMPLOYEE' ? owner : colleague},true,false)`;
     users.push(id); roleUsers.set(role, id); cookies.set(role, '__Host-trf-session=' + token);
     if (role === 'EMPLOYEE') await admin`update public.employees set user_id=${id} where id=${owner}`;
     await admin`insert into public.app_sessions(user_id,token_hash,expires_at)

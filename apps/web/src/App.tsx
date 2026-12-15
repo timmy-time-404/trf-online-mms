@@ -122,7 +122,7 @@ const ProtectedRoute: React.FC<
    * mengakses halaman Change Password.
    */
   if (
-    currentUser.mustChangePassword &&
+    !currentUser.phoneVerificationRequired && currentUser.mustChangePassword &&
     location.pathname !==
       '/change-password'
   ) {
@@ -619,11 +619,11 @@ const App: React.FC = () => {
               >
                 <div className="p-8 text-center">
                   <h2 className="text-xl font-semibold">
-                    System Settings
+                    Pengaturan sistem belum tersedia
                   </h2>
 
                   <p className="mt-2 text-gray-500">
-                    Coming soon...
+                    Belum ada pengaturan yang dapat diubah di halaman ini. Hubungi pengelola sistem untuk perubahan konfigurasi.
                   </p>
                 </div>
               </ProtectedRoute>

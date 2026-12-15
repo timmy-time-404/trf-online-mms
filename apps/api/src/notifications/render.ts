@@ -16,14 +16,7 @@ export interface OutboxRow {
   attempts: number;
 }
 
-/** Same rules as the legacy browser helper: 0812… / 812… / +62812… become 62812…. */
-export function normalizeIndonesianPhone(phone: string | null | undefined): string | null {
-  if (!phone) return null;
-  let cleaned = phone.replace(/[\s\-()]/g, '').replace(/^\+/, '');
-  if (cleaned.startsWith('0')) cleaned = `62${cleaned.slice(1)}`;
-  else if (!cleaned.startsWith('62')) cleaned = `62${cleaned}`;
-  return /^62\d{8,13}$/.test(cleaned) ? cleaned : null;
-}
+export { normalizeIndonesianPhone } from '@trf/shared';
 
 const DOCUMENT_LABELS: Record<string, string> = {
   hotelVoucher: 'Hotel Voucher', flightTicket: 'Flight Ticket', shipTicket: 'Ship Ticket',

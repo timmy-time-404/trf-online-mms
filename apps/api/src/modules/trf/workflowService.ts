@@ -9,6 +9,7 @@ import { assertStatus, canSeeTRF } from './policy.ts';
 import * as repo from './repository.ts';
 import * as workflow from './workflowRepository.ts';
 import { assertVersion } from './concurrency.ts';
+import { requireIndependentReview } from '../operations.ts';
 
 const lumpsumSchema = z.object({
   amount: z.number().refine(isHRLumpsumAmount, 'Nominal lumpsum tidak tersedia pada daftar resmi.'),
@@ -38,8 +39,8 @@ export const createWorkflowService = (db: ReturnType<typeof openDatabase>) => ({
   queue: async (actor: Actor) => {
     if (actor.role==='SUPER_ADMIN') {
       const users = await workflow.activeApprovers(db);
-      return (await repo.listRows(db,actor)).filter((row) => missingApprover(row.status,users,row.department))
-        .map((row) => ({...repo.trfDTO(row),blockedBy:missingApprover(row.status,users,row.department)}));
+      return (await repo.listRows(db,actor)).filter((row) => missingApprover(row.status,users,row.department,row.employee_id))
+        .map((row) => ({...repo.trfDTO(row),blockedBy:missingApprover(row.status,users,row.department,row.employee_id)}));
     }
     const status = { ADMIN_DEPT: 'SUBMITTED', HOD: 'PENDING_APPROVAL', HR: 'HOD_APPROVED',
       PM: 'HR_APPROVED', GA: 'PM_APPROVED', SUPER_ADMIN: null, EMPLOYEE: null }[actor.role];
@@ -50,6 +51,9 @@ export const createWorkflowService = (db: ReturnType<typeof openDatabase>) => ({
     const row = await repo.findRow(tx, id, true);
     if (!row) throw new HTTPException(404, { message: 'TRF tidak ditemukan.' });
     if (!canSeeTRF(actor, row)) throw new HTTPException(403, { message: 'Akses TRF ditolak.' });
+    if (['verify', 'approve', 'edit-approve', 'process'].includes(kind)) {
+      await requireIndependentReview(tx,actor.id,row.employee_id);
+    }
     assertVersion(row.version,expected);
     if ((kind === 'revise' || kind === 'reject') && await workflow.hasLinkedRecall(tx, id))
       throw new HTTPException(409, { message: 'TRF Early Recall dikelola melalui Early Recall. GA dapat mengedit atau memproses TRF; pembatalan recall dilakukan PM/SUPER_ADMIN.' });

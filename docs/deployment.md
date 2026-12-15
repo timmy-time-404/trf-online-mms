@@ -6,16 +6,14 @@ Konfigurasi `deploy/compose.yaml` menyiapkan PostgreSQL 17, API Hono, dan gatewa
 Caddy. Image gateway membangun React dengan `VITE_API_BASE_URL=/api`, menyajikan SPA,
 dan meneruskan `/api/*` ke Hono pada origin yang sama. Autentikasi serta inti TRF
 (daftar/detail, buat, edit, resubmit, hapus DRAFT), serta workflow approval memakai
-PostgreSQL. Perubahan workflow, history, dan outbox berada dalam satu transaksi;
-outbox belum dikirim. WP3 menambahkan master data, notifikasi in-app milik sendiri,
-dan statistik dashboard. Onboarding HR penuh, roster, Early Recall, dan dokumen
-masih menunggu paket berikutnya.
-Konfigurasi ini hanya untuk pengujian fitur yang telah dimigrasi; bukan bukti paritas seluruh sistem.
-Supabase lama tetap tersedia dan tidak diubah oleh konfigurasi ini.
+PostgreSQL. Workflow, history dan outbox berada dalam transaksi yang sama.
+Onboarding, roster/OS, Early Recall, dokumen, notifikasi dan worker WhatsApp tersedia.
+Tes otomatis harus dilengkapi UAT manusia dan uji pengiriman WhatsApp nyata sebelum penggunaan operasional.
+Bagian WP1–WP5 di bawah merupakan catatan historis pengembangan, bukan daftar fitur yang belum tersedia.
 
-Target saat ini adalah lingkungan uji bersama pada satu VPS. Backup offsite harian
-sudah terpasang dan teruji, tetapi timer-nya **dimatikan** atas keputusan pemilik sampai
-aplikasi dipakai dengan data asli (lihat [Backup offsite](#backup-offsite)). Gunakan data dummy.
+Data Employee asli sudah dipakai. Pisahkan simulasi dari transaksi pekerjaan nyata;
+jangan menjalankan seed atau reset pada database bersama. Verifikasi status timer backup pada host,
+bukan dari catatan historis, dan tentukan PIC operasional serta peserta pilot sebelum rilis.
 
 ## Backup offsite
 
@@ -27,9 +25,9 @@ Skrip di `deploy/backup/` dipasang di VPS sebagai `/usr/local/sbin/trf-backup` d
   sehingga link dokumen lama tetap valid setelah restore.
 - **Tujuan:** restic ke penyimpanan S3-compatible (Backblaze B2). Data dienkripsi di VPS
   sebelum dikirim.
-- **Status:** `trf-backup.timer` dimatikan sampai go-live. Nyalakan setelah data asli mulai
-  dimasukkan: `sudo systemctl enable --now trf-backup.timer`. Saat itu juga rotasi secret
-  lingkungan dev, dan bila perlu hapus snapshot dummy (`restic forget <id> --prune`).
+- **Status:** periksa `systemctl is-enabled trf-backup.timer`, `systemctl is-active trf-backup.timer`
+  dan hasil backup terakhir. Data asli memerlukan timer aktif: `sudo systemctl enable --now trf-backup.timer`.
+  Jangan menghapus snapshot lama sebelum memeriksa kebutuhan pemulihan dan retensinya.
 - **Jadwal:** setiap hari pukul 18:00 UTC (02:00 WITA). Retensi 7 harian, 4 mingguan,
   6 bulanan. Setiap Minggu, `restic check` membaca ulang 5% data.
 - **Konfigurasi:** `/etc/trf-backup/env` dan `/etc/trf-backup/restic-password`, milik root
@@ -45,11 +43,46 @@ Skrip di `deploy/backup/` dipasang di VPS sebagai `/usr/local/sbin/trf-backup` d
 
 Memulihkan database production setelah insiden:
 1. Hentikan `api` dan `gateway`.
-2. `restic restore latest --target /var/tmp/r --include /var/backups/trf/trf.dump`.
-3. `pg_restore --clean --if-exists -U trf_owner -d trf` dari dump itu, di dalam kontainer `db`.
-4. Nyalakan kembali, lalu jalankan health check.
+2. Pulihkan dump dan volume dokumen dari **snapshot restic yang sama** ke direktori sementara. Gunakan `docker volume inspect trf-dev_documents` untuk memastikan path volume; jangan hanya memulihkan dump.
+3. `pg_restore --clean --if-exists -U trf_owner -d trf` dari dump itu, di dalam kontainer `db`. Pulihkan file ke volume dokumen dengan kepemilikan dan permission yang sesuai untuk pengguna API.
+4. Periksa seluruh referensi `ga_documents` menggunakan `deploy/backup/verify-documents.mjs` terhadap file hasil restore. Skrip `trf-restore-test.sh` menjalankan pemeriksaan ini pada kontainer disposable: path, keberadaan, ukuran, serta SHA-256 untuk dokumen baru. Dokumen lama tanpa checksum dilaporkan terpisah; metadata tanpa file lokal menyebabkan tes gagal.
+5. Nyalakan kembali setelah validasi lulus, lalu jalankan health check.
+
+Dokumen memakai path versi unik dan tidak ditimpa. Penggantian atau penghapusan referensi dari TRF mempertahankan file fisik supaya snapshot database sebelum perubahan tetap dapat dipulihkan. Link lama tetap ditolak oleh pemeriksaan referensi saat ini. File dari transaksi yang gagal juga dapat tertinggal demi menghindari penghapusan setelah hasil commit tidak diketahui. Pantau kapasitas disk; belum ada garbage collection otomatis. Jangan menghapus versi lama tanpa memeriksa keterjangkauannya dari backup yang masih disimpan.
+
+Tes lokal backup: `pnpm test:backup` menguji validator file nyata dan menjalankan skrip shell dengan Docker/restic stub. Bash diperlukan; di Windows dengan beberapa instalasi Bash, arahkan `TRF_TEST_BASH` ke Git Bash. Tes ini bukan bukti restore container/restic produksi; jalankan uji restore disposable pada host yang disetujui sebelum mengandalkan versi backup baru.
+
+### Master SITE dan kepemilikan akun
+
+HR dan Super Admin dapat menambah SITE resmi melalui tombol **Tambah SITE** di Employee Management. Nama dan kode wajib; kode unik tanpa membedakan huruf besar/kecil. Setelah disimpan, daftar SITE dimuat ulang agar onboarding dapat dilanjutkan. Department, roster, SITE dan planned D1 tetap wajib; patch ini tidak memasukkan SITE atau tanggal produksi fiktif.
+
+Migrasi `0024_stable_account_employee` mengisi relasi `users.account_employee_id` dari mapping lama dan menjaga kaitan akun role saat username diubah. Relasi ini terpisah dari identitas pemilik TRF; hak akses TRF tidak diperluas. Akun lama yang telah kehilangan prefix sebelum migrasi dan tidak memiliki relasi eksplisit memerlukan rekonsiliasi resmi, bukan tebakan berdasarkan email bersama. Migrasi `0025_site_master` menambah izin insert SITE, kode unik, dan audit LOCATION. Jalankan migrasi sebelum API versi baru pada deployment yang disetujui nanti.
+
+Migrasi `0030_independent_recall_review` menyatukan pemeriksaan PIC independen TRF/Early Recall dan melindungi transisi positif dari pemanggilan fungsi SQL langsung. API baru memerlukan fungsi ini beserta izin EXECUTE runtime; `/health/ready` menolak versi skema/izin yang belum sesuai. Jalankan migrasi sebelum startup API pada deployment yang disetujui. Migrasi tidak mengubah transaksi lama; Early Recall yang pernah diproses PIC sendiri memerlukan peninjauan operasional tersendiri.
+
+### Edit profil Employee tanpa cycle
+
+Migrasi `0032_employee_profile_without_schedule` memungkinkan edit profil tanpa membuat atau mengubah cycle. API update yang tidak mengirim ketiga field `rosterCode`, `siteLocationId`, `plannedD1` mempertahankan jadwal; pengiriman salah satu field memerlukan ketiganya lengkap. UI edit memilih profil sebagai default dan menyediakan pilihan eksplisit untuk mengubah jadwal. Create tetap membutuhkan jadwal lengkap. Terapkan migrasi sebelum API/UI versi ini pada deployment yang disetujui. Migrasi hanya mengganti definisi fungsi, tanpa perubahan data Employee atau jadwal lama.
+
+### Transisi username Employee lama
+
+Migrasi `0031_employee_login_allocator` membagikan aturan nama yang sama antara onboarding dan alat transisi; migrasi tidak mengganti akun lama. Alat operator `node dist/db/transition-employee-logins-cli.js` memakai koneksi database operator, bukan role API. Tentukan `LOGIN_TRANSITION_IDS_FILE` berupa daftar Employee ID satu per baris dan `LOGIN_TRANSITION_ACTOR` berupa username SUPER_ADMIN aktif yang sudah mengganti password awal. Daftar eksplisit hanya boleh berisi akun primer Employee aktif dengan username bawaan Employee ID, password awal belum diganti, dan tanpa histori sesi atau login sukses. Akun yang sudah digunakan memerlukan rencana komunikasi tersendiri.
+
+Default alat adalah preview dengan rollback seluruh perubahan, termasuk audit. Simpan output JSON secara privat: ada pemetaan username lama/baru dan digest SHA256, tanpa password/hash password. Digest mengikat host/port koneksi, identitas cluster PostgreSQL, OID/nama database, aktor dan pemetaan. Operator memerlukan izin membaca `pg_control_system()`; alat menolak proses bila identitas cluster tidak dapat dibaca. Tinjau nama duplikat, bagikan rencana login melalui saluran yang disetujui, dan ambil serta uji backup sebelum apply. Setelah disetujui, ulangi dengan daftar dan aktor yang sama, `LOGIN_TRANSITION_APPLY=1`, serta `LOGIN_TRANSITION_EXPECTED_SHA256` berisi digest preview. Jika target, daftar, aktor, atau hasil alokasi berubah, apply batal seluruhnya. Hasil apply mencatat perubahan username pada audit USER; password, umur password awal, PIC, role dan data bisnis tidak diubah. Kegagalan atau commit yang tidak pasti harus direkonsiliasi dari database/audit, bukan dianggap sukses atau diulang dengan reset password.
+
+### Transfer department, kehadiran aktual, dan draft bantuan admin
+
+Keputusan pemilik 11 Desember 2026 untuk AUD-12, AUD-07 dan AUD-11:
+
+- Saat HR/Super Admin mengubah department employee, setiap akun role terkait harus mendapat keputusan eksplisit: **pindahkan** ke department baru, **pertahankan** penugasan saat ini dengan alasan wajib, atau **nonaktifkan**. Akun nonaktif juga ditinjau agar penugasan saat diaktifkan kembali jelas. Perubahan employee, keputusan akun dan audit disimpan atomik. Sesi akun role terkait dicabut; pengguna login kembali. Keputusan yang tidak lengkap atau berdasarkan role/department/status akun yang sudah berubah ditolak dan perlu dimuat ulang. Perlindungan Super Admin aktif terakhir tetap berlaku. Endpoint employee lama menolak transfer dengan akun role dan mengarahkan ke Employee Management.
+- **On Site Active** menghitung employee aktif yang unik, memiliki Site In aktual pada atau sebelum tanggal bisnis WITA, belum memiliki Site Out aktual, dan berada pada cycle ON_SITE/TRAVEL_OUT_PENDING. Jadwal dan TRF GA_PROCESSED bukan bukti kehadiran. Department mengikuti data employee saat ini dan cakupan role tetap berlaku. **Days In Site** menjumlahkan selisih tanggal WITA sejak Site In aktual untuk employee yang masih berada di site; hari masuk bernilai 0, sesuai perhitungan actual_site_days database. Metrik jumlah perjalanan tetap berdasarkan TRF.
+- Super Admin boleh mengedit/menghapus draft yang dibuatnya sendiri selama status masih **DRAFT**. Identitas pembuat berasal dari sesi server, bukan input formulir. Employee tetap pemilik pengajuan dan dapat mengelola/mengirim draft; hak approval tidak berubah. Hak bantuan ini tidak memberi izin mengirim atau membatalkan pengajuan atas nama employee. Setelah pengajuan meninggalkan DRAFT, Super Admin pembuat tidak mendapat hak edit/delete tambahan. Edit dicatat di status history; edit oleh admin pembuat dan penghapusan juga dicatat pada admin_audit agar jejak pelaku tetap ada setelah draft dihapus.
+
+Migrasi `0026_transfer_retry_read` memberi izin baca kolom audit yang diperlukan untuk retry transfer, tanpa izin mengubah audit. Migrasi `0027_draft_creator` menambahkan identitas pembuat TRF dan audit entity TRF. Untuk data lama, pembuat hanya diisi bila ada bukti creation history yang cocok dengan akun user; draft tanpa bukti tetap dikelola employee pemilik. Migrasi belum boleh diterapkan pada VPS tanpa deployment yang disetujui. AUD-04 tetap menunggu daftar approver resmi; jangan mengisi penugasan fiktif atau melewati tahap approval yang belum memiliki petugas.
 
 ## Persiapan host
+
+Workflow `Deployment foundation` memakai `deploy/compose.ci.yaml` paling akhir, hanya untuk stack disposable GitHub Actions. API dan db-tools berjalan dalam mode test; OTP dimatikan dan WA tetap allowlist agar fixture sintetis dapat diuji tanpa pengiriman nyata. Overlay ini juga wajib pada tahap auth, browser dan go-live reset di CI. Jangan menyertakannya pada perintah produksi. Mode produksi tetap menolak konfigurasi OTP yang tidak diwajibkan. `pnpm test:ci-config` memeriksa hasil merge Compose tanpa memerlukan daemon Docker; workflow juga memeriksa guard produksi dari image yang baru dibangun.
 
 - Docker Engine dan Compose yang mendukung `up --wait`.
 - OpenSSL untuk menghasilkan secret lokal.
@@ -62,7 +95,9 @@ Memulihkan database production setelah insiden:
 
 ## Go-live
 
-Database yang sekarang dipakai untuk UAT akan menjadi database production, tetapi **di-reset** dulu ke kondisi awal saat go-live (keputusan Q8b). Tanggal cutover ditentukan HR.
+Database yang memuat data atau transaksi nyata harus dipertahankan saat beralih dari pilot ke produksi penuh.
+Instruksi reset Q8b berasal dari fase data dummy; jangan gunakan `golive-reset.sh` pada database ini.
+Reset hanya untuk database disposable atau pengosongan yang disetujui secara terpisah.
 
 **Target pemulihan (Q5b):**
 - **RTO 4 jam:** waktu maksimal aplikasi boleh tidak bisa dipakai sampai dipulihkan di VPS baru dari backup B2.
@@ -71,36 +106,43 @@ Database yang sekarang dipakai untuk UAT akan menjadi database production, tetap
 - Satu VPS diterima sebagai single point of failure.
 
 **Urutan pada hari go-live** (di VPS, dari `/opt/trf-dev/foundation`, dengan `FULL="sudo docker compose --env-file deploy/.env -f deploy/compose.yaml -f deploy/compose.auth.yaml -f deploy/compose.domain.yaml"`):
-1. Umumkan jendela maintenance. Pastikan rilis terakhir `main` sudah ter-deploy.
-2. Reset. Skrip ini membuat dump dan memverifikasinya lebih dulu, lalu membuat ulang database dari migrasi, mengosongkan dokumen, dan membuat pola roster resmi (D14) serta SUPER_ADMIN pertama:
-   ```bash
-   sudo BOOTSTRAP_ADMIN_EMAIL=<email admin> sh deploy/golive-reset.sh --confirm=$(date +%Y-%m-%d)
-   sudo cat deploy/secrets/superadmin-credentials.json
-   ```
-   Login sebagai `superadmin`, ganti password, lalu hapus file tersebut: `sudo rm deploy/secrets/superadmin-credentials.json`.
-3. Rotasi secret yang pernah dipakai saat pengembangan: `document_signing_key`, password runtime (`runtime_password` + `provision-runtime`), dan token Fonnte. Lalu `$FULL up -d`.
-4. Di `deploy/.env`, set `WA_MODE=all` dan `PHONE_VERIFICATION=required` (Q6, lihat bagian Verifikasi nomor WhatsApp), lalu `$FULL up -d api`. **Wajib sebelum import:** password awal adalah Employee ID, jadi tanpa verifikasi nomor siapa pun yang tahu ID seseorang bisa memakai akunnya.
-5. Import karyawan dan akun dari daftar HR (bagian Import data karyawan). Lalu HR/GA melengkapi lokasi site, hotel, dan site + D1 tiap karyawan. Password awal adalah Employee ID (D17), diganti setelah nomor WhatsApp terverifikasi, dan kedaluwarsa setelah 7 hari kalau belum dipakai.
-6. Nyalakan backup: `sudo systemctl enable --now trf-backup.timer`. Jalankan backup pertama dan uji restore (`trf-restore-test`). Hapus snapshot dummy lama dari restic bila tidak diperlukan.
-7. Pasang heartbeat backup (`HEARTBEAT_URL`), lalu arahkan UptimeRobot ke `/api/health/ready`.
+1. Konfirmasi PIC tiap role, department dan pengganti. Satu akun role untuk satu PIC; petakan Employee pemiliknya melalui User Management. Akun tanpa PIC tidak dapat memproses approval. Pemohon tidak dapat memakai akun role untuk memverifikasi/menyetujui/memproses TRF pribadinya.
+2. Umumkan maintenance, ambil backup terbaru, verifikasi dump dan dokumen, lalu pastikan rencana rollback kompatibel dengan migrasi. Jangan reset atau menghapus data Employee lama.
+3. Sebelum menyalakan image baru, konfigurasi `WA_MODE=all`, `PHONE_VERIFICATION=required`, token Fonnte yang terisi, penyimpanan dokumen dan signing key. API produksi menolak startup bila worker OTP tidak dapat dibentuk. Rotasi secret yang perlu diganti dengan rencana pemulihan; perubahan signing key memengaruhi link dokumen.
+4. Rilis hanya commit yang CI-nya hijau melalui jalur `dev` → PR rilis `main` → approval environment production. Jalankan migrasi sebelum API baru, schema guard, provisioning runtime dan readiness sesuai release script. Integrasi ke `dev` tidak melakukan deploy VPS.
+5. Jalankan impor/sinkronisasi sumber sebagai dry run terlebih dahulu. Pertahankan password akun lama. Tanggal dan status estimasi bukan bukti kehadiran; HR/GA mengonfirmasi Site In/Out dan cuti melalui aksi operasional.
+6. Pastikan timer backup aktif, hasil backup baru dapat dipulihkan dan alarm kegagalannya mencapai PIC. Jangan menafsirkan restore dataset kecil sebagai bukti RTO pemulihan seluruh VPS.
+7. Uji OTP dan login dengan peserta yang disetujui, lalu UAT lintas role melalui domain dan ponsel. Pasang heartbeat backup (`HEARTBEAT_URL`) dan monitoring `/api/health/ready`. Tentukan prosedur cadangan dan rekonsiliasi ketika aplikasi/provider terganggu.
 
 ## Import data karyawan
 
 HR mengisi template (satu baris per karyawan, kolom `app_role` untuk approver), lalu menyimpannya sebagai CSV UTF-8. Tanggal `first_join_date` harus `YYYY-MM-DD`. Aturannya ada di [decisions-2026-12-07.md](spec/decisions-2026-12-07.md).
 
-Import menambahkan department yang belum ada ke master data. Per karyawan, import membuat data employee, akun EMPLOYEE (username dan password awal = Employee ID), dan roster sesuai grade (D18). Kalau `app_role` bukan EMPLOYEE, ditambah akun `<employee_id>.<role>` dengan email yang sama (D20). Akun itu mengikuti karyawannya: verifikasi WhatsApp ke nomor karyawan, ikut nonaktif saat karyawan dinonaktifkan, dan ikut direset saat HR mereset password karyawan. Cycle belum dibuat: HR mengisi site dan D1 lewat Employee Management > Edit.
+Import menambahkan department yang belum ada ke master data. Per karyawan, import membuat Employee, akun EMPLOYEE dan roster. Migrasi `0029_employee_name_usernames` membuat username default dari nama, misalnya `timothy.jordy.weley`; nama sama mendapat suffix Employee ID, lalu nomor urut jika masih bentrok. Nama tanpa huruf Latin memakai `employee.<id>`. HR dapat melihat username hasilnya di Employee Management. Password awal tetap Employee ID. Migrasi hanya mengubah default akun baru; username/kredensial akun yang sudah ada tidak diganti. Jalankan migrasi sebelum import/API versi ini. Bila kolom `roster_code` tersedia, nilai eksplisit tersebut menjadi acuan dan wajib valid; grade tidak menimpanya. D18 hanya menjadi fallback untuk template lama tanpa kolom roster. Akun approver dibuat hanya dari penugasan `app_role` resmi, tidak ditebak dari jabatan/supervisor.
+
+Kolom sumber tambahan `company_id`, `supervisor_id`, `supervisor_name`, `site_location_id` (nama SITE), `Planned_D1` (YYYY-MM-DD) dan `employee_status` disimpan pada audit sumber dengan hash file. SITE resmi dibuat/dicocokkan berdasarkan nama dan kode unik. Status mentah termasuk estimasi tidak diterjemahkan menjadi aktif/nonaktif, kedatangan aktual, cuti atau OS.
+
+Bila file memuat status harian, wajib isi `IMPORT_SOURCE_AS_OF=YYYY-MM-DD` menurut tanggal acuan sumber, bukan tanggal saat file diimpor. Ringkasan dan raw calendar dapat berasal dari hari berbeda; sel kosong tidak membuktikan bahwa status sebelumnya masih berlaku. Employee Management memilih tanggal sumber terbaru; waktu impor menjadi penentu koreksi untuk tanggal yang sama, sedangkan snapshot tanpa tanggal berada setelah snapshot bertanggal. Tanggal snapshot HR ditampilkan terpisah dari keadaan operasional aktual.
+
+PIC ditetapkan saat membuat akun role dan tidak dapat diganti pada akun yang sudah ada. Untuk pergantian PIC atau akun legacy yang belum dipetakan, buat akun baru dengan pemilik resmi lalu nonaktifkan akun lama. Password lama tidak boleh memberi akses atas identitas PIC baru.
+
+Untuk Employee lama, `IMPORT_SYNC=1` mengoreksi penugasan roster INITIAL_IMPORT yang belum mempunyai cycle/TRF/OS dan menyimpan snapshot sumber. Profil yang berbeda harus direkonsiliasi melalui Employee Management terlebih dahulu. Password dan akun lama tidak direset. Default-nya tanggal sumber hanya dicatat; gunakan `IMPORT_PLAN_CYCLES=1` setelah makna Planned D1 dikonfirmasi HR untuk membuat cycle PLANNED tanpa tanggal aktual. Cycle yang sudah ada harus identik atau ditinjau melalui Employee Management, bukan ditimpa.
 
 ```bash
 sudo install -m 600 employees.csv deploy/secrets/employees.csv
+# HR_SNAPSHOT_DATE harus tanggal acuan status yang sudah dikonfirmasi (YYYY-MM-DD).
+: "${HR_SNAPSHOT_DATE:?Set tanggal snapshot HR yang dikonfirmasi}"
 # Dry run: memeriksa semua baris tanpa menyimpan.
-$FULL run --rm -v "$PWD/deploy/secrets/employees.csv:/import/employees.csv:ro" -e IMPORT_FILE=/import/employees.csv db-tools node dist/db/import-employees.js
+$FULL run --rm -v "$PWD/deploy/secrets/employees.csv:/import/employees.csv:ro" -e IMPORT_FILE=/import/employees.csv -e IMPORT_SOURCE_AS_OF="$HR_SNAPSHOT_DATE" db-tools node dist/db/import-employees.js
+# Sinkronisasi Employee yang sudah ada; tetap dry run.
+$FULL run --rm -v "$PWD/deploy/secrets/employees.csv:/import/employees.csv:ro" -e IMPORT_FILE=/import/employees.csv -e IMPORT_SOURCE_AS_OF="$HR_SNAPSHOT_DATE" -e IMPORT_SYNC=1 db-tools node dist/db/import-employees.js
 # Simpan.
-$FULL run --rm -v "$PWD/deploy/secrets/employees.csv:/import/employees.csv:ro" -e IMPORT_FILE=/import/employees.csv -e IMPORT_APPLY=1 db-tools node dist/db/import-employees.js
+$FULL run --rm -v "$PWD/deploy/secrets/employees.csv:/import/employees.csv:ro" -e IMPORT_FILE=/import/employees.csv -e IMPORT_SOURCE_AS_OF="$HR_SNAPSHOT_DATE" -e IMPORT_APPLY=1 db-tools node dist/db/import-employees.js
 sudo rm deploy/secrets/employees.csv
 ```
 
 - Satu baris salah menggagalkan seluruh import dan tidak ada yang tersimpan. Pesannya menyebut nomor baris.
-- Karyawan dan username yang sudah ada dilewati, jadi import aman dijalankan ulang setelah HR memperbaiki file.
+- Tanpa IMPORT_SYNC, Employee lama dilewati. Sinkronisasi memakai hash file dan intent PROFILE/PLAN untuk retry tanpa duplikasi. Karyawan di luar file tetap dipertahankan.
 - Peringatan muncul kalau sebuah department belum punya HOD atau Admin Dept, atau belum ada akun HR, PM, atau GA. Tanpa mereka, TRF berhenti di tahap itu.
 - `IMPORT_ACTOR` (default `superadmin`) harus akun SUPER_ADMIN atau HR yang aktif; namanya tercatat di audit Employee Management.
 
@@ -110,11 +152,13 @@ Keputusan Q6b: karyawan mengonfirmasi nomor WhatsApp-nya dengan kode 6 angka yan
 
 - Aturannya hanya berlaku kalau `PHONE_VERIFICATION=required` di `deploy/.env`. Default-nya `off`, karena di pengembangan dan UAT WhatsApp hanya sampai ke nomor allowlist, sehingga hampir semua akun akan terkunci. Nyalakan saat go-live, bersama `WA_MODE=all`.
 - Kode berlaku 5 menit, maksimal 5 kali salah per kode, kirim ulang paling cepat setelah 60 detik, dan maksimal 5 kode per jam. Database hanya menyimpan hash kode.
+- Worker memeriksa ulang kode sebelum mengirim: kode yang kedaluwarsa, sudah dipakai, digantikan kode baru, atau tidak cocok dengan nomor saat ini ditandai `SKIPPED`. Antrean OTP dari versi lama tanpa `verificationId` juga dilewati; pengguna perlu meminta kode baru setelah masa tunggu kirim ulang. Perubahan ini tidak memerlukan migrasi database.
 - Akun approver `<employee_id>.<role>` memakai nomor karyawannya. Selama password-nya masih sementara (Employee ID), **setiap akun** harus memverifikasi kode sendiri sebelum mengganti password, walaupun nomor itu sudah diverifikasi lewat akun lain. Setelah password diganti, nomor yang sudah terverifikasi berlaku untuk semua akun karyawan itu.
 - Reset password oleh HR menerbitkan Employee ID lagi sebagai password, jadi akun yang direset diminta kode baru sebelum mengganti password.
 - Akun tanpa data karyawan (misalnya admin) tidak diminta verifikasi.
 - Akun karyawan yang nomor HP-nya kosong atau tidak valid **tidak bisa mengganti password sementara** (403 `PHONE_MISSING`); halaman `/verify-phone` meminta karyawan menghubungi HR. HR memperbaiki nomor di Employee Management, lalu karyawan login lagi dan memverifikasi nomornya. Akun yang passwordnya sudah diganti tetap bisa dipakai.
-- Kalau Fonnte bermasalah, karyawan yang belum terverifikasi tidak bisa memakai aplikasi. Matikan sementara dengan `PHONE_VERIFICATION=off`, lalu `$FULL up -d api`.
+- Kalau Fonnte bermasalah, pertahankan OTP aktif. Periksa konektivitas dan acknowledgement provider, pulihkan layanan, lalu minta pengguna mengirim kode baru; kode antrean yang tidak berlaku akan dilewati. Jangan membuka akses akun berpassword awal Employee ID untuk mengatasi gangguan pengiriman.
+- API produksi menolak startup tanpa `PHONE_VERIFICATION=required` dan `WA_MODE=all`. Import dengan `IMPORT_APPLY=1` juga mewajibkan keduanya sebelum membuka transaksi; dry run tetap tersedia. Mode development/test dapat memakai allowlist. Password awal tetap Employee ID.
 
 ## Menjalankan fondasi privat
 

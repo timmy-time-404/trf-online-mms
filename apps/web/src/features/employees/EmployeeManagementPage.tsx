@@ -1,4 +1,7 @@
 import React from 'react';
+import CreateSiteDialog from './CreateSiteDialog';
+import { normalizeIndonesianPhone, normalizeDepartment } from '@trf/shared';
+import DepartmentTransferReview, { type RoleDecisionInputs } from './DepartmentTransferReview';
 import {
   CalendarDays,
   Check,
@@ -82,6 +85,7 @@ interface EmployeeFormState {
 
 interface EmployeeFormDialogState {
   mode: EmployeeFormMode;
+  editSchedule: boolean;
   employee: EmployeeManagementRecord | null;
   form: EmployeeFormState;
 }
@@ -189,9 +193,7 @@ const createFormForRecord = (
   siteLocationId:
     record.site_location_id ?? '',
   plannedD1:
-    record.planned_site_in ??
-    record.roster_effective_from ??
-    '',
+    record.planned_site_in ?? '',
 });
 
 const EmployeeManagementPage:
@@ -252,6 +254,9 @@ React.FC = () => {
   ] = React.useState<
     EmployeeActionDialogState | null
   >(null);
+  const [roleDecisions,setRoleDecisions]=React.useState<RoleDecisionInputs>({});
+  const isDepartmentTransfer=formDialog?.mode==='EDIT' && !!formDialog.employee
+    && normalizeDepartment(formDialog.form.department)!==normalizeDepartment(formDialog.employee.department);
 
   const [
     credentials,
@@ -378,8 +383,10 @@ React.FC = () => {
     );
 
   const openCreateDialog = () => {
+    setRoleDecisions({});
     setFormDialog({
       mode: 'CREATE',
+      editSchedule: true,
       employee: null,
       form: {
         ...EMPTY_FORM,
@@ -402,8 +409,10 @@ React.FC = () => {
     employee:
       EmployeeManagementRecord,
   ) => {
+    setRoleDecisions({});
     setFormDialog({
       mode: 'EDIT',
+      editSchedule: false,
       employee,
       form:
         createFormForRecord(
@@ -462,6 +471,7 @@ React.FC = () => {
     ) {
       return 'Nomor WhatsApp wajib diisi.';
     }
+    if (!normalizeIndonesianPhone(form.phone)) return 'Nomor WhatsApp tidak valid.';
 
     if (
       !form.department
@@ -478,6 +488,8 @@ React.FC = () => {
     if (!form.joinDate) {
       return 'Date of Hire wajib diisi.';
     }
+
+    if (state.mode==='EDIT' && !state.editSchedule) return null;
 
     if (
       !form.rosterCode
@@ -524,6 +536,10 @@ React.FC = () => {
       toast.error(validationError);
       return;
     }
+    if (isDepartmentTransfer && (formDialog.employee?.role_accounts??[]).some(account=>
+      !roleDecisions[account.id]?.action || (roleDecisions[account.id]?.action==='KEEP' && !roleDecisions[account.id]?.remarks.trim()))) {
+      toast.error('Lengkapi keputusan setiap akun role dan alasan mempertahankan penugasan.'); return;
+    }
 
     setIsSaving(true);
 
@@ -552,11 +568,12 @@ React.FC = () => {
         joinDate:
           formDialog.form.joinDate,
         birthDate:
-          formDialog.form.birthDate || undefined,
+          formDialog.form.birthDate || null,
         pointOfHire:
           formDialog.form
             .pointOfHire.trim(),
-
+      };
+      const scheduleInput = {
         rosterCode:
           formDialog.form.rosterCode,
         siteLocationId:
@@ -582,6 +599,7 @@ React.FC = () => {
               formDialog.form
                 .employeeCode,
             ...profileInput,
+            ...scheduleInput,
           });
 
         setFormDialog(null);
@@ -615,7 +633,12 @@ React.FC = () => {
             ),
           employeeId:
             employee.employee_id,
+          roleDecisions:isDepartmentTransfer ? (employee.role_accounts??[]).map(account=>({
+            userId:account.id,role:account.role,department:account.department,isActive:account.isActive,
+            action:roleDecisions[account.id]!.action as 'MOVE'|'KEEP'|'DEACTIVATE',remarks:roleDecisions[account.id]!.remarks.trim(),
+          })) : undefined,
           ...profileInput,
+          ...(formDialog.editSchedule ? scheduleInput : {}),
         });
 
         setFormDialog(null);
@@ -780,6 +803,7 @@ React.FC = () => {
         </div>
 
         <div className="flex flex-wrap gap-2">
+          <CreateSiteDialog onCreated={() => loadData()} />
           <Button
             type="button"
             variant="outline"
@@ -822,6 +846,15 @@ React.FC = () => {
         </div>
       </div>
 
+      {!isLoading && (masterData.sites.length === 0 || masterData.departments.length === 0 || masterData.rosters.length === 0) && (
+        <div role="status" className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          Tambah Employee memerlukan master data: {[
+            masterData.sites.length === 0 ? 'SITE (gunakan tombol Tambah SITE)' : '',
+            masterData.departments.length === 0 ? 'department (hubungi pengelola master data)' : '',
+            masterData.rosters.length === 0 ? 'roster (hubungi pengelola master data)' : '',
+          ].filter(Boolean).join(', ')}.
+        </div>
+      )}
       <div className="grid gap-4 sm:grid-cols-3">
         <Card>
           <CardContent className="flex items-center gap-4 p-5">
@@ -1087,6 +1120,9 @@ React.FC = () => {
                                 required
                               </p>
                             )}
+                            {employee.sourceInfo?.status && <p className="mt-2 text-xs text-gray-600">
+                              Sumber HR {formatDate(employee.sourceInfo.asOfDate)}: <span className="font-medium">{employee.sourceInfo.status}</span>
+                            </p>}
                           </td>
 
                           <td className="px-3 py-4">
@@ -1259,7 +1295,7 @@ React.FC = () => {
             <DialogDescription>
               {formDialog?.mode ===
               'CREATE'
-                ? 'Employee, akun login, roster assignment, dan PLANNED cycle dibuat secara atomic.'
+                ? 'Data Employee, akun login, roster dan jadwal awal dibuat bersama. Kedatangan aktual dikonfirmasi terpisah.'
                 : 'Employee ID bersifat mutlak dan tidak dapat diubah.'}
             </DialogDescription>
           </DialogHeader>
@@ -1271,6 +1307,16 @@ React.FC = () => {
               }
               className="space-y-6"
             >
+              {formDialog.employee?.sourceInfo && <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+                <p className="font-medium">Data HR per {formatDate(formDialog.employee.sourceInfo.asOfDate)}</p>
+                <dl className="mt-2 grid gap-2 sm:grid-cols-2">
+                  <div><dt className="font-medium">Status sumber</dt><dd>{formDialog.employee.sourceInfo.status || 'Belum diisi'}</dd></div>
+                  <div><dt className="font-medium">SITE sumber</dt><dd>{formDialog.employee.sourceInfo.siteName || 'Belum diisi'}</dd></div>
+                  <div><dt className="font-medium">Planned D1 sumber</dt><dd>{formatDate(formDialog.employee.sourceInfo.plannedD1)}</dd></div>
+                  <div><dt className="font-medium">Atasan pada sumber HR</dt><dd>{formDialog.employee.sourceInfo.supervisorName || 'Belum diisi'}</dd></div>
+                </dl>
+                <p className="mt-3">Tinjau makna tanggal sumber dan konfirmasikan pergerakan aktual sesuai kejadian. Status estimasi tetap memerlukan verifikasi HR.</p>
+              </div>}
               <div className="rounded-lg border bg-gray-50 p-4">
                 <div className="mb-4 flex items-center gap-2">
                   <UserRound className="h-4 w-4 text-blue-600" />
@@ -1553,16 +1599,25 @@ React.FC = () => {
                 </div>
               </div>
 
+              {isDepartmentTransfer && <DepartmentTransferReview accounts={formDialog.employee?.role_accounts??[]}
+                decisions={roleDecisions} onChange={setRoleDecisions} disabled={isSaving} />}
               <div className="rounded-lg border bg-blue-50/40 p-4">
                 <div className="mb-4 flex items-center gap-2">
                   <CalendarDays className="h-4 w-4 text-blue-600" />
 
                   <h3 className="font-medium text-gray-900">
-                    Mandatory Roster
-                    and Planned Cycle
+                    {formDialog.mode==='CREATE' ? 'Mandatory Roster and Planned Cycle' : 'Roster dan rencana cycle'}
                   </h3>
                 </div>
 
+                {formDialog.mode==='EDIT' && <div className="mb-4 space-y-2">
+                  <label className="flex items-center gap-2 text-sm font-medium">
+                    <input type="checkbox" checked={formDialog.editSchedule} disabled={!formDialog.employee?.schedule_editable}
+                      onChange={event=>setFormDialog(current=>current ? {...current,editSchedule:event.target.checked} : current)} />
+                    Ubah roster, SITE, dan Planned D1
+                  </label>
+                  <p className="text-sm text-gray-600">Profil dapat disimpan tanpa mengubah jadwal. Aktifkan perubahan jadwal setelah SITE dan tanggal rencana dikonfirmasi.</p>
+                </div>}
                 {formDialog.mode ===
                   'EDIT' &&
                   formDialog.employee &&
@@ -1578,7 +1633,7 @@ React.FC = () => {
                     </div>
                   )}
 
-                <div className="grid gap-4 md:grid-cols-3">
+                <fieldset disabled={formDialog.mode==='EDIT' && !formDialog.editSchedule} className="grid gap-4 md:grid-cols-3">
                   <div className="space-y-2">
                     <Label htmlFor="employee-roster">
                       Roster *
@@ -1701,15 +1756,11 @@ React.FC = () => {
                       }
                     />
                   </div>
-                </div>
+                </fieldset>
 
                 <p className="mt-3 text-xs text-gray-600">
-                  Setiap employee baru
-                  dibuat sebagai
-                  PLANNED. Actual Site In
-                  tetap harus dikonfirmasi
-                  terpisah. OS tidak
-                  dibuat pada proses ini.
+                  {formDialog.mode==='CREATE' ? 'Employee baru dibuat sebagai PLANNED. ' : 'Perubahan jadwal hanya disimpan jika dipilih. '}
+                  Actual Site In harus dikonfirmasi terpisah. OS tidak dibuat pada proses ini.
                 </p>
               </div>
 
@@ -1726,8 +1777,11 @@ React.FC = () => {
                       </p>
 
                       <p className="mt-1 text-sm text-amber-800">
-                        Username sama
-                        dengan Employee ID.
+                        Username dibuat dari
+                        nama employee. Jika sudah
+                        dipakai, sistem menambahkan
+                        pembeda. Username ditampilkan
+                        setelah akun dibuat.
                         Password awal juga
                         Employee ID,
                         wajib diganti saat login

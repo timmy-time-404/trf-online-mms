@@ -31,6 +31,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { ApiError } from '@/api/client';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -836,12 +837,15 @@ const EarlyRecallDetailPage: React.FC =
             error,
           );
 
-          toast.error(
-            getErrorMessage(
-              error,
-              'Gagal memproses Early Recall.',
-            ),
-          );
+          // The API client already displays authorization failures.
+          if (!(error instanceof ApiError && error.status === 403)) {
+            toast.error(
+              getErrorMessage(
+                error,
+                'Gagal memproses Early Recall.',
+              ),
+            );
+          }
         } finally {
           setIsProcessing(false);
         }

@@ -35,12 +35,15 @@ test.describe('a new account', () => {
     const dialog = page.getByRole('dialog', { name: 'Add New User' });
     await dialog.getByPlaceholder('johndoe').fill(username);
     await dialog.getByPlaceholder('john@example.com').fill(`${username}@example.invalid`);
-    await dialog.getByRole('combobox').selectOption('GA');
+    await dialog.getByLabel('Role', { exact: true }).selectOption('GA');
+    await dialog.getByLabel('Employee pemilik akun (PIC)', { exact: false }).selectOption({ index: 1 });
+    const picLabel = await dialog.getByLabel('Employee pemilik akun (PIC)', { exact: false }).locator('option:checked').textContent();
+    const expectedPassword = picLabel!.split(' · ')[1];
     await dialog.getByPlaceholder('e.g. IT, HR, Finance').fill('HRMD');
     await dialog.getByRole('button', { name: 'Save' }).click();
     const created = page.getByRole('dialog', { name: 'Akun berhasil dibuat' });
     temporaryPassword = await created.getByRole('textbox', { name: 'Password sementara' }).inputValue();
-    expect(temporaryPassword.length).toBeGreaterThanOrEqual(16);
+    expect(temporaryPassword).toBe(expectedPassword);
     await created.getByRole('button', { name: 'Selesai' }).click();
     await expect(page.getByRole('row').filter({ hasText: username })).toContainText('GA');
   });

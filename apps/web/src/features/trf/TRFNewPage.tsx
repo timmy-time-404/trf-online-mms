@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 import { validateTravelPurposeEntries } from '@/lib/trfValidation';
 
 interface SavedForm {
+  idempotencyKey?: string;
   purposeEntries: TravelPurposeEntry[]; accommodationEntries: AccommodationEntry[];
   travelArrangements: TravelArrangement[]; lateSubmissionReason: string;
 }
@@ -46,8 +47,9 @@ const TRFNewPage: React.FC = () => {
   const { currentUser } = useAuthStore();
   const { createTRF, fetchAllData, employees } = useTRFStore();
   // One key per form: a double click or network retry creates the TRF only once.
-  const idempotencyKey = useRef(crypto.randomUUID());
   const [saved] = useState(() => readSavedForm(currentUser?.id));
+  const idempotencyKey = useRef(saved?.idempotencyKey && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(saved.idempotencyKey)
+    ? saved.idempotencyKey : crypto.randomUUID());
 
   // ── State: multi-purpose entries ──────────────────────────
   const [purposeEntries, setPurposeEntries] = useState<TravelPurposeEntry[]>(saved?.purposeEntries ?? [
@@ -71,7 +73,7 @@ const TRFNewPage: React.FC = () => {
   useEffect(() => {
     if (!currentUser?.id) return;
     try {
-      const form: SavedForm = { purposeEntries, accommodationEntries, travelArrangements, lateSubmissionReason };
+      const form: SavedForm = { idempotencyKey: idempotencyKey.current, purposeEntries, accommodationEntries, travelArrangements, lateSubmissionReason };
       // Generated row IDs and empty defaults are not user input.
       if (hasFormContent(form)) sessionStorage.setItem(savedFormKey(currentUser.id), JSON.stringify(form));
       else sessionStorage.removeItem(savedFormKey(currentUser.id));

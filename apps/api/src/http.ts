@@ -10,8 +10,9 @@ export type Database = ReturnType<typeof openDatabase>;
 export function applicationSqlError(error: unknown) {
   if (!error || typeof error!=='object' || !('code' in error) || !('where' in error) ||
     typeof error.where!=='string' || !/at RAISE\b/.test(error.where) || !(error instanceof Error)) return null;
-  if (!['P0001','22023','22003','23514','55000'].includes(String(error.code))) return null;
-  return new HTTPException(error.code==='55000' ? 409 : 400,{message:error.message});
+  if (!['P0001','22023','22003','23514','42501','55000'].includes(String(error.code))) return null;
+  const status = error.code==='42501' ? 403 : error.code==='55000' ? 409 : 400;
+  return new HTTPException(status,{message:error.message});
 }
 export function protectedRoutes(db: Database, origin: string, roles?: UserRole[], maxBodyBytes = 64 * 1024,
   allowTemporaryPassword = false, allowUnverifiedPhone = false) {

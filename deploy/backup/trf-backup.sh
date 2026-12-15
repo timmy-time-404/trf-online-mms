@@ -20,8 +20,13 @@ STAGE=/var/backups/trf
 COMPOSE="docker compose --env-file $ROOT/deploy/.env -f $ROOT/deploy/compose.yaml"
 umask 077
 mkdir -p "$STAGE"
+exec 9> "$STAGE/.backup.lock"
+flock -n 9 || { echo "Another backup is still running." >&2; exit 1; }
 cd "$ROOT"
 
+# Documents are immutable and historical versions stay on disk. Dump BEFORE reading files:
+# this snapshot's references remain available even if GA replaces/deletes them during restic.
+# Never run file garbage collection concurrently with backup or without snapshot reachability.
 # Dump to a temporary file and check that pg_restore can read it before replacing the last one.
 $COMPOSE exec -T db pg_dump -U trf_owner -d trf -Fc > "$STAGE/trf.dump.tmp"
 $COMPOSE exec -T db pg_restore -l < "$STAGE/trf.dump.tmp" > /dev/null

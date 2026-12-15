@@ -35,17 +35,20 @@ try {
   runtime = postgres({ host: process.env.DB_HOST, port: Number(process.env.DB_PORT ?? 5432), database: database.name,
     username: 'trf_wp4_test_runtime', password: runtimePassword, max: 4, prepare: false, onnotice: () => {} });
   assert.equal((await runtime`select has_column_privilege(current_user,'public.users','password_hash','UPDATE') as allowed`)[0]?.allowed,false);
+  assert.equal((await runtime`select has_function_privilege(current_user,'public.generate_early_recall_os(uuid)','EXECUTE') as allowed`)[0]?.allowed,false);
   const app = createApp(runtime, origin);
   const passwordHash = await hash(password);
   const [owner] = await admin`insert into public.employees(employee_code,employee_name,department,phone,email)
     values ('TEST-EMPLOYEE','Dummy EMPLOYEE','HRMD','082398454988','employee_dummy@example.invalid') returning id`;
   const [other] = await admin`insert into public.employees(employee_code,employee_name,department,phone)
     values ('WP4-OTHER','Other Department','Survey','087896323613') returning id`;
+  const [pic] = await admin`insert into public.employees(employee_code,employee_name,department)
+    values ('WP4-PIC','Role Account PIC','Approver Fixtures') returning id`;
   for (const role of USER_ROLES) {
     const id = randomUUID(), token = randomBytes(32).toString('base64url');
-    await admin`insert into public.users(id,username,email,role,department,employee_id,password_hash,is_active,must_change_password)
+    await admin`insert into public.users(id,username,email,role,department,employee_id,password_hash,account_employee_id,is_active,must_change_password)
       values (${id},${role === 'EMPLOYEE' ? 'employee_dummy' : id},${role === 'EMPLOYEE' ? 'employee_dummy@example.invalid' : id + '@example.invalid'},
-        ${role},'HRMD',${role === 'EMPLOYEE' ? owner!.id : null},${passwordHash},true,false)`;
+        ${role},'HRMD',${role === 'EMPLOYEE' ? owner!.id : null},${passwordHash},${role === 'EMPLOYEE' ? owner!.id : pic!.id},true,false)`;
     userIds.set(role,id); cookies.set(role,'__Host-trf-session=' + token);
     await admin`insert into public.app_sessions(user_id,token_hash,expires_at)
       values (${id},${createHash('sha256').update(token).digest('hex')},now()+interval '30 minutes')`;
@@ -95,20 +98,114 @@ try {
   const profile = { employeeName:'Onboarded Employee',employeeType:'EMPLOYEE',email:'onboarded@example.invalid',phone:'082398454988',
     department:'HRMD',jobTitle:'Engineer',joinDate:'2026-01-01',birthDate:'1995-08-17',rosterCode:'8:2',siteLocationId:site.id,plannedD1:'2026-10-01' };
   const operationKey = randomUUID();
+  const [profileOnlyEmployee]=await admin`insert into public.employees(employee_code,employee_name,employee_type,email,phone,department,job_title,join_date)
+    values ('8920001','Imported Profile','EMPLOYEE','profile-only@example.invalid','6281234567890','HRMD','Engineer','2026-01-01') returning id`;
+  const [profileOnlyUser]=await admin`insert into public.users(username,email,role,employee_id,department,password_hash,is_active,must_change_password)
+    values ('profile.only','profile-only@example.invalid','EMPLOYEE',${profileOnlyEmployee!.id},'HRMD',${await hash('8920001')},true,true) returning id,password_hash`;
+  await admin`update public.employees set user_id=${profileOnlyUser!.id} where id=${profileOnlyEmployee!.id}`;
+  await admin`insert into public.employee_roster_assignments(employee_id,roster_pattern_id,effective_from,source_type,source_reference)
+    select ${profileOnlyEmployee!.id},id,'2026-01-01','INITIAL_IMPORT','PROFILE-ONLY-FIXTURE' from public.roster_patterns where code='8:2'`;
+  const profileWithoutSchedule:Partial<typeof profile>={...profile,email:'profile-only@example.invalid',phone:'081234567890'};
+  delete profileWithoutSchedule.rosterCode;delete profileWithoutSchedule.siteLocationId;delete profileWithoutSchedule.plannedD1;
+  const initialAssignment=await admin`select * from public.employee_roster_assignments where employee_id=${profileOnlyEmployee!.id}`;
+  for(const role of ['HR','SUPER_ADMIN'] as const) {
+    const changed=await invoke(role,'/employee-management',{action:'update',...profileWithoutSchedule,employeeId:profileOnlyEmployee!.id,
+      jobTitle:`Updated by ${role}`,operationKey:randomUUID()});
+    assert.equal((changed.result as {site_cycle:unknown}).site_cycle,null);
+    assert.deepEqual(await admin`select * from public.employee_roster_assignments where employee_id=${profileOnlyEmployee!.id}`,initialAssignment);
+    assert.equal((await admin`select count(*)::int as n from public.employee_site_cycles where employee_id=${profileOnlyEmployee!.id}`)[0]!.n,0);
+    assert.equal((await admin`select password_hash from public.users where id=${profileOnlyUser!.id}`)[0]!.password_hash,profileOnlyUser!.password_hash);
+  }
+  const incompleteUpdate={action:'update',...profileWithoutSchedule,employeeId:profileOnlyEmployee!.id,operationKey:randomUUID()};
+  const clearBirth={...incompleteUpdate,birthDate:null,operationKey:randomUUID()};
+  await invoke('HR','/employee-management',clearBirth);
+  assert.equal((await admin`select birth_date::text as d from public.employees where id=${profileOnlyEmployee!.id}`)[0]!.d,null);
+  const [birthAudit]=await admin`select before_data,after_data from public.admin_audit where entity='EMPLOYEE'
+    and entity_id=${profileOnlyEmployee!.id} and after_data->>'operationKey'=${clearBirth.operationKey}`;
+  assert.equal(birthAudit!.before_data.birth_date,'1995-08-17');
+  assert.equal(birthAudit!.after_data.birth_date,null);
+  await invoke('HR','/employee-management',clearBirth);
+  assert.equal((await admin`select count(*)::int as n from public.admin_audit where entity='EMPLOYEE'
+    and entity_id=${profileOnlyEmployee!.id} and after_data->>'operationKey'=${clearBirth.operationKey}`)[0]!.n,1);
+  await invoke('SUPER_ADMIN','/employee-management',{...clearBirth,birthDate:'1996-02-29',operationKey:randomUUID()});
+  const omittedBirth={...clearBirth,birthDate:undefined,operationKey:randomUUID()};
+  await invoke('HR','/employee-management',omittedBirth);
+  assert.equal((await admin`select birth_date::text as d from public.employees where id=${profileOnlyEmployee!.id}`)[0]!.d,'1996-02-29');
+  for (const birthDate of ['','1996-02-30','invalid'])
+    await invoke('HR','/employee-management',{...clearBirth,birthDate,operationKey:randomUUID()},400);
+  const rollbackBirth={...clearBirth,employeeName:'DOB must roll back',operationKey:randomUUID()};
+  await admin`revoke insert on public.admin_audit from trf_auth_runtime`;
+  try { await invoke('HR','/employee-management',rollbackBirth,500); }
+  finally { await admin`grant insert on public.admin_audit to trf_auth_runtime`; }
+  assert.equal((await admin`select birth_date::text as d from public.employees where id=${profileOnlyEmployee!.id}`)[0]!.d,'1996-02-29');
+  assert.notEqual((await admin`select employee_name from public.employees where id=${profileOnlyEmployee!.id}`)[0]!.employee_name,'DOB must roll back');
+  assert.equal((await admin`select count(*)::int as n from public.employee_management_audit where operation_key=${rollbackBirth.operationKey}`)[0]!.n,0);
+  assert.deepEqual(await admin`select * from public.employee_roster_assignments where employee_id=${profileOnlyEmployee!.id}`,initialAssignment);
+  assert.equal((await admin`select password_hash from public.users where id=${profileOnlyUser!.id}`)[0]!.password_hash,profileOnlyUser!.password_hash);
+  for(const partial of [{rosterCode:'8:2'},{siteLocationId:site.id},{plannedD1:'2026-10-01'}])
+    await invoke('HR','/employee-management',{...incompleteUpdate,...partial},400);
+  await invoke('EMPLOYEE','/employee-management',incompleteUpdate,403);
+  await invoke('HR','/employee-management',{action:'create',...profileWithoutSchedule,employeeCode:'8920002',operationKey:randomUUID()},400);
+  const collisionKey=randomUUID();
+  await admin`insert into public.employee_management_audit(operation_key,action,employee_id,employee_code_snapshot,actor_user_id,after_data)
+    values (${collisionKey},'CREATE',${profileOnlyEmployee!.id},'8920001',${userIds.get('HR')!},'{}'::jsonb)`;
+  await invoke('HR','/employee-management',{...incompleteUpdate,employeeName:'Must roll back',operationKey:collisionKey},409);
+  assert.notEqual((await admin`select employee_name from public.employees where id=${profileOnlyEmployee!.id}`)[0]!.employee_name,'Must roll back');
+  const planned=await invoke('HR','/employee-management',{...incompleteUpdate,rosterCode:'8:2',siteLocationId:site.id,plannedD1:'2026-10-01'});
+  assert.equal((planned.result as {site_cycle:{status:string}}).site_cycle.status,'PLANNED');
+  const plannedCycleBefore=await admin`select * from public.employee_site_cycles where employee_id=${profileOnlyEmployee!.id}`;
+  const plannedAssignmentBefore=await admin`select * from public.employee_roster_assignments where employee_id=${profileOnlyEmployee!.id}`;
+  const replayKey=randomUUID();
+  const profileEdit={...incompleteUpdate,jobTitle:'Profile after plan',operationKey:replayKey};
+  await invoke('HR','/employee-management',profileEdit);
+  await invoke('HR','/employee-management',profileEdit);
+  assert.deepEqual(await admin`select * from public.employee_site_cycles where employee_id=${profileOnlyEmployee!.id}`,plannedCycleBefore);
+  assert.deepEqual(await admin`select * from public.employee_roster_assignments where employee_id=${profileOnlyEmployee!.id}`,plannedAssignmentBefore);
+  assert.equal((await admin`select count(*)::int as n from public.employee_management_audit where operation_key=${replayKey}`)[0]!.n,1);
+  for (const role of ['HR', 'SUPER_ADMIN'] as const) {
+    await invoke(role,'/employee-management',{action:'create',...profile,phone:'WA: 081200000001',employeeCode:'INVALID-PHONE',operationKey:randomUUID()},400);
+  }
+  await admin`insert into public.users(username,email,role,is_active) values ('1234567','numeric-legacy@example.invalid','GA',false)`;
   const onboard = await invoke('HR','/employee-management',{action:'create',...profile,employeeCode:'1234567',operationKey});
   const credentials = onboard.credentials as { username: string; temporaryPassword: string; shownOnce: boolean };
   assert.equal(credentials.shownOnce,true);
+  assert.equal(credentials.username,'onboarded.employee');
+  assert.equal((await admin`select username from public.users where email='numeric-legacy@example.invalid'`)[0]!.username,'1234567');
   // 2026-12-07: the first password is the employee ID; the birth date is optional and only stored.
   assert.equal(credentials.temporaryPassword,'1234567');
   const withoutBirthDate: Partial<typeof profile> = { ...profile }; delete withoutBirthDate.birthDate;
   const noBirth = await invoke('HR','/employee-management',{action:'create',...withoutBirthDate,email:'no-birth@example.invalid',employeeCode:'1111111',operationKey:randomUUID()});
   assert.equal((noBirth.credentials as typeof credentials).temporaryPassword,'1111111');
-  const result = onboard.result as { employee: { id: string }; user: { id: string }; site_cycle: { id: string } };
+  assert.equal((noBirth.credentials as typeof credentials).username,'onboarded.employee.1111111');
+  const nameCases = [
+    ['8900001', "  Jos\u00e9 O'Neil  ", 'jose.o.neil'],
+    ['8900002', '\u674e\u660e', 'employee.8900002'],
+    ['8900003', 'A'.repeat(200), 'a'.repeat(100)],
+  ] as const;
+  for (const [employeeCode,employeeName,expectedUsername] of nameCases) {
+    const created = await invoke('HR','/employee-management',{action:'create',...profile,
+      employeeCode,employeeName,operationKey:randomUUID()});
+    assert.equal((created.credentials as typeof credentials).username,expectedUsername);
+    assert.equal((created.credentials as typeof credentials).temporaryPassword,employeeCode);
+  }
+  await admin`insert into public.users(username,email,role,is_active) values ('CASE.COLLISION','case-collision@example.invalid','EMPLOYEE',false)`;
+  const caseCollision = await invoke('SUPER_ADMIN','/employee-management',{action:'create',...profile,
+    employeeCode:'8900004',employeeName:'Case Collision',operationKey:randomUUID()});
+  assert.equal((caseCollision.credentials as typeof credentials).username,'case.collision.8900004');
+  const concurrent = await Promise.all(['8900005','8900006'].map(employeeCode => invoke('HR','/employee-management',{
+    action:'create',...profile,employeeCode,employeeName:'Concurrent Employee',operationKey:randomUUID(),
+  })));
+  const concurrentNames = concurrent.map(r => (r.credentials as typeof credentials).username);
+  assert.equal(new Set(concurrentNames).size,2);
+  assert.ok(concurrentNames.includes('concurrent.employee'));
+  for (const name of concurrentNames) assert.match(name,/^concurrent\.employee(?:\.890000[56])?$/);
+  const result = onboard.result as { employee: { id: string }; user: { id: string; username: string }; site_cycle: { id: string } };
+  await invoke('HR','/employee-management',{action:'update',...profile,phone:'WA: 081200000001',employeeId:result.employee.id,operationKey:randomUUID()},400);
   // #98: Users cannot bypass employee deactivation; canonical reactivation is required.
   const disabled = (await invoke('HR','/employee-management',{action:'create',...profile,
     employeeCode:'8888888',operationKey:randomUUID()})).result as typeof result;
   const disabledLogin = () => app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},
-    body:JSON.stringify({username:'8888888',password:'8888888'})});
+    body:JSON.stringify({username:disabled.user.username,password:'8888888'})});
   const secondaryId='00000000-0000-4000-8000-000000000098';
   await admin`insert into public.users(id,username,email,role,employee_id,password_hash,is_active,must_change_password)
     select ${secondaryId},'legacy-secondary','secondary@example.invalid','EMPLOYEE',employee_id,password_hash,true,false
@@ -172,6 +269,22 @@ try {
     }
     assert.fail('Expected API requests to wait on the controlled database locks');
   };
+  // A renamed identifier must not authenticate after verification waits for an employee lock.
+  const renameRace = (await invoke('HR','/employee-management',{action:'create',...profile,employeeCode:'8910001',
+    employeeName:'Username Race',email:'username-race@example.invalid',operationKey:randomUUID()})).result as typeof result;
+  let pendingOldLogin: Promise<Response> | undefined;
+  await admin.begin(async tx => {
+    await tx`select id from public.employees where id=${renameRace.employee.id} for update`;
+    pendingOldLogin=Promise.resolve(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},
+      body:JSON.stringify({username:renameRace.user.username,password:'8910001'})}));
+    await waitForBlockedRequests(1);
+    await tx`update public.users set username='username.race.changed' where id=${renameRace.user.id}`;
+  });
+  await check(pendingOldLogin!,401);
+  assert.equal((await admin`select count(*)::int as n from public.app_sessions where user_id=${renameRace.user.id}`)[0]?.n,0);
+  const renamedLogin = await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},
+    body:JSON.stringify({username:'username.race.changed',password:'8910001'})}),200);
+  assert.equal((await renamedLogin.json() as {user:{username:string}}).user.username,'username.race.changed');
   // Deactivation wins: a create already waiting for the employee row must see the committed inactive state.
   const deactivatedFirst = await unlinkedEmployee();
   let pendingCreate:Promise<Response> | undefined;
@@ -205,7 +318,7 @@ try {
   // #67: DELETE /employees/:id must deactivate the linked account and revoke its open sessions.
   const legacy = await invoke('HR','/employee-management',{action:'create',...profile,email:'legacy-delete@example.invalid',employeeCode:'3333333',operationKey:randomUUID()});
   const legacyIds = legacy.result as typeof result;
-  const legacyLogin = await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({username:'3333333',password:'3333333'})}),200);
+  const legacyLogin = await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({username:legacyIds.user.username,password:'3333333'})}),200);
   const legacyCookie = legacyLogin.headers.get('Set-Cookie')!.split(';')[0]!;
   await check(app.request('/auth/me',{headers:{Cookie:legacyCookie}}),200);
   const deleteEmployee = (role: UserRole, id: string) => app.request('/employees/'+id,{method:'DELETE',headers:{Origin:origin,Cookie:cookies.get(role)!}});
@@ -217,7 +330,7 @@ try {
   assert.deepEqual({...afterDelete},{employee_active:false,user_active:false,open_sessions:0});
   await check(app.request('/auth/me',{headers:{Cookie:legacyCookie}}),401);
   await check(app.request('/trfs',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','If-Match':'"0"',Cookie:legacyCookie},body:JSON.stringify({draft:true})}),401);
-  await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({username:'3333333',password:'3333333'})}),401);
+  await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({username:legacyIds.user.username,password:'3333333'})}),401);
   assert.equal((await admin`select count(*)::int as n from public.employee_management_audit where employee_id=${legacyIds.employee.id} and action='SET_ACTIVE'`)[0]?.n,1);
   // #66: onboarding -> initial Site In -> Site Out -> Leave Start -> Return, all through the API.
   const first = (await invoke('HR','/employee-management',{action:'create',...profile,email:'initial-site-in@example.invalid',employeeCode:'5555555',operationKey:randomUUID()})).result as typeof result;
@@ -264,7 +377,7 @@ try {
     const mapped = (await invoke('HR','/employee-management',{action:'create',...profile,
       employeeCode,email:`${mapping}@example.invalid`,operationKey:randomUUID()})).result as typeof result;
     const login = await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},
-      body:JSON.stringify({username:employeeCode,password:employeeCode})}),200);
+      body:JSON.stringify({username:mapped.user.username,password:employeeCode})}),200);
     const mappedCookies = [login.headers.get('Set-Cookie')!.split(';')[0]!];
     // Existing mappings from before role-prerequisite validation must also be revoked.
     if (mapping === 'promoted') {
@@ -290,6 +403,48 @@ try {
   await invoke('HR','/employee-management',{action:'create',...profile,employeeCode:'1234567',operationKey},409);
   await invoke('SUPER_ADMIN','/employee-management',{action:'update',...profile,employeeName:'Updated employee',employeeId:result.employee.id,operationKey:randomUUID()});
   const resetBody = { action:'reset_password',employeeId:result.employee.id,operationKey:randomUUID(),remarks:'Testing reset' };
+  // Department transfer requires a decision for every linked role account, in one transaction.
+  const transferred = (await invoke('HR','/employee-management',{action:'create',...profile,employeeCode:'7171717',operationKey:randomUUID()})).result as typeof result;
+  await admin`insert into public.reference_master(category,code,name) values ('DEPARTMENT','TRANSFER','Transfer Dept')`;
+  const transferAccounts: {userId:string;role:string;department:string;isActive:boolean;action:string;remarks:string}[] = [];
+  for (const [role,action] of [['HOD','MOVE'],['GA','KEEP'],['ADMIN_DEPT','DEACTIVATE']] as const) {
+    const [account] = await admin`insert into public.users(username,email,role,department,is_active,must_change_password)
+      values (${`7171717.${role}`},'transfer@example.invalid',${role},'HRMD',true,false) returning id`;
+    transferAccounts.push({userId:account!.id,role:role!,department:'HRMD',isActive:true,action:action!,remarks:'Official transfer decision'});
+    await admin`insert into public.app_sessions(user_id,token_hash,expires_at) values
+      (${account!.id},${createHash('sha256').update(randomBytes(32)).digest('hex')},now()+interval '30 minutes')`;
+  }
+  const transferBody = {action:'update',...profile,rosterCode:undefined,siteLocationId:undefined,plannedD1:undefined,
+    department:'Transfer Dept',employeeId:transferred.employee.id,operationKey:randomUUID()};
+  await invoke('HR','/employee-management',transferBody,400);
+  await invoke('HR','/employee-management',{...transferBody,roleDecisions:transferAccounts.map(a=>({...a,remarks:''}))},400);
+  await invoke('HR','/employee-management',{...transferBody,roleDecisions:transferAccounts.map(a=>({...a,department:'Stale department'}))},409);
+  await invoke('HR','/employee-management',{...transferBody,roleDecisions:[transferAccounts[0],transferAccounts[0],transferAccounts[2]]},400);
+  await check(app.request('/employees/'+transferred.employee.id,{method:'PUT',headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookies.get('HR')!},
+    body:JSON.stringify({department:'Transfer Dept'})}),409);
+  assert.equal((await admin`select department from public.employees where id=${transferred.employee.id}`)[0]?.department,'HRMD');
+  await admin`revoke insert on public.admin_audit from trf_auth_runtime`;
+  try {
+    await invoke('HR','/employee-management',{...transferBody,roleDecisions:transferAccounts},500);
+    assert.equal((await admin`select department from public.employees where id=${transferred.employee.id}`)[0]?.department,'HRMD','audit failure rolls back the profile transfer');
+    for (const account of transferAccounts) {
+      const [unchanged]=await admin`select department,is_active from public.users where id=${account.userId}`;
+      assert.equal(unchanged?.department,'HRMD');assert.equal(unchanged?.is_active,true);
+      assert.equal((await admin`select count(*)::int as n from public.app_sessions where user_id=${account.userId} and revoked_at is null`)[0]?.n,1);
+    }
+  } finally { await admin`grant insert on public.admin_audit to trf_auth_runtime`; }
+  const transferredResult = await invoke('HR','/employee-management',{...transferBody,roleDecisions:transferAccounts});
+  assert.ok(transferredResult.result);
+  for (const account of transferAccounts) {
+    const [changed] = await admin`select department,is_active from public.users where id=${account.userId}`;
+    assert.equal(changed?.department,account.action==='MOVE'?'Transfer Dept':'HRMD');
+    assert.equal(changed?.is_active,account.action!=='DEACTIVATE');
+    assert.equal((await admin`select count(*)::int as n from public.app_sessions where user_id=${account.userId} and revoked_at is null`)[0]?.n,0,
+      'scope change, keep decision and deactivation revoke old sessions');
+    assert.equal((await admin`select count(*)::int as n from public.admin_audit where entity='USER' and entity_id=${account.userId}`)[0]?.n,1);
+  }
+  await invoke('HR','/employee-management',{...transferBody,roleDecisions:transferAccounts});
+  assert.equal((await admin`select count(*)::int as n from public.admin_audit where entity='USER' and entity_id=${transferAccounts[0]!.userId}`)[0]?.n,1,'replay does not repeat decisions');
   const reset = await invoke('HR','/employee-management',resetBody);
   await invoke('HR','/employee-management',resetBody,409);
   const reset2 = await invoke('SUPER_ADMIN','/employee-management',{...resetBody,operationKey:randomUUID()});
@@ -298,7 +453,7 @@ try {
   assert.equal(firstPassword,'1234567'); assert.equal(nextPassword,'1234567');
   assert.ok(await verify((await admin`select password_hash from public.users where id=${result.user.id}`)[0]!.password_hash,nextPassword));
   const login = (username: string, secret: string) => app.request('/auth/login',{ method:'POST',headers:{ Origin:origin,'Content-Type':'application/json' },body:JSON.stringify({username,password:secret}) });
-  const loggedIn = await check(login('1234567',nextPassword),200);
+  const loggedIn = await check(login(credentials.username,nextPassword),200);
   const loginCookie = loggedIn.headers.get('Set-Cookie')!.split(';')[0]!;
   await check(app.request('/roster-operations',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',Cookie:loginCookie},body:JSON.stringify({action:'my_summary'})}),403);
   // The temporary password is enforced by the session itself, not only by selected modules.
@@ -306,13 +461,13 @@ try {
   await check(app.request('/auth/me',{headers:{Cookie:loginCookie}}),200);
   // Q3b: an unused temporary password expires after 7 days; an HR reset issues a fresh one.
   await admin`update public.users set temporary_password_set_at=now()-interval '8 days' where id=${result.user.id}`;
-  const expired = await check(login('1234567',nextPassword),403);
+  const expired = await check(login(credentials.username,nextPassword),403);
   assert.match(((await expired.json()) as { message: string }).message, /tidak dipakai selama 7 hari/);
   // Q6b: with PHONE_VERIFICATION=required an employee confirms the WhatsApp number before anything else.
   await admin`update public.users set must_change_password=false where id=${result.user.id}`;
   process.env.PHONE_VERIFICATION = 'required';
   try {
-    const otpLogin = await check(login('1234567',nextPassword),200);
+    const otpLogin = await check(login(credentials.username,nextPassword),200);
     const otpUser = (await otpLogin.json() as { user: { phoneVerificationRequired: boolean; phoneToVerify?: string } }).user;
     assert.equal(otpUser.phoneVerificationRequired,true); assert.equal(otpUser.phoneToVerify,'6282****988');
     const otpCookie = otpLogin.headers.get('Set-Cookie')!.split(';')[0]!;
@@ -321,18 +476,21 @@ try {
     await check(asOwner('/trfs'),403);
     await check(asOwner('/auth/phone-verification/send',{}),200);
     await check(asOwner('/auth/phone-verification/send',{}),429);
-    const [sent] = await admin`select payload->>'code' as code,recipient_phone from public.notification_outbox
+    const [sent] = await admin`select payload->>'code' as code,payload->>'verificationId' as verification_id,recipient_phone from public.notification_outbox
       where template_key='PHONE_VERIFICATION' order by created_at desc limit 1`;
     assert.match(String(sent?.code),/^\d{6}$/); assert.equal(sent?.recipient_phone,'6282398454988');
-    const [stored] = await admin`select code_hash from public.phone_verification_codes where user_id=${result.user.id}`;
+    const [stored] = await admin`select id,code_hash from public.phone_verification_codes where user_id=${result.user.id}`;
+    assert.equal(sent?.verification_id, stored?.id, 'queued OTP references the persisted verification');
     assert.ok(!String(stored?.code_hash).includes(String(sent?.code)),'only a hash of the code is stored');
     await check(asOwner('/auth/phone-verification/confirm',{ code: sent!.code === '000000' ? '111111' : '000000' }),400);
     await check(asOwner('/auth/phone-verification/confirm',{ code: sent!.code }),200);
     await check(asOwner('/trfs'),200);
     // A changed number needs a new code; the confirmed one counts again once it is back.
-    await admin`update public.employees set phone='081311112222' where id=${result.employee.id}`;
+    await invoke('HR','/employee-management',{action:'update',...profileWithoutSchedule,email:profile.email,phone:'081311112222',
+      employeeId:result.employee.id,operationKey:randomUUID()});
     await check(asOwner('/trfs'),403);
-    await admin`update public.employees set phone='082398454988' where id=${result.employee.id}`;
+    await invoke('HR','/employee-management',{action:'update',...profileWithoutSchedule,email:profile.email,phone:'082398454988',
+      employeeId:result.employee.id,operationKey:randomUUID()});
     await check(asOwner('/trfs'),200);
   } finally {
     delete process.env.PHONE_VERIFICATION;
@@ -353,12 +511,13 @@ try {
     headers:{ Origin:origin,'Content-Type':'application/json',Cookie:cookie }, body: body === undefined ? undefined : JSON.stringify(body) });
   process.env.PHONE_VERIFICATION = 'required';
   try {
-    // A blank or invalid number, also when set through the older employee endpoint, cannot skip the OTP.
-    const setPhone = (phone: string) => check(app.request('/employees/'+approver.employee.id,{method:'PUT',
-      headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookies.get('HR')!},body:JSON.stringify({phone})}),200);
+    // New edits reject invalid numbers; pre-existing invalid data still cannot bypass OTP.
+    const setPhone = (phone: string, status = 200) => check(app.request('/employees/'+approver.employee.id,{method:'PUT',
+      headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookies.get('HR')!},body:JSON.stringify({phone})}),status);
     for (const phone of ['','12']) {
-      await setPhone(phone);
-      for (const username of ['9090909','9090909.hod']) {
+      await setPhone(phone, phone ? 400 : 200);
+      if (phone) await admin`update public.employees set phone=${phone} where id=${approver.employee.id}`;
+      for (const username of [approver.user.username,'9090909.hod']) {
         const missing = await check(login(username,'9090909'),200);
         const user = (await missing.json() as { user: { phoneVerificationRequired: boolean; phoneMissing?: boolean } }).user;
         assert.deepEqual([user.phoneVerificationRequired,user.phoneMissing],[true,true],`${username} with phone "${phone}"`);
@@ -384,7 +543,7 @@ try {
     await check(send(approverCookie,'/auth/change-password',{currentPassword:'9090909',newPassword:'Approver123'}),200);
     // A code confirmed through the approver login does not unlock the other login's temporary
     // password: whoever knows the employee ID could otherwise take it over without the phone.
-    const travelLogin = await check(login('9090909','9090909'),200);
+    const travelLogin = await check(login(approver.user.username,'9090909'),200);
     assert.equal((await travelLogin.json() as { user: { phoneVerificationRequired: boolean } }).user.phoneVerificationRequired,true);
     const travelCookie = travelLogin.headers.get('Set-Cookie')!.split(';')[0]!;
     const travelTakeover = await check(send(travelCookie,'/auth/change-password',{currentPassword:'9090909',newPassword:'Takeover123'}),403);
@@ -395,11 +554,16 @@ try {
     await check(send(travelCookie,'/auth/phone-verification/confirm',{ code: travelOtp!.code }),200);
     await check(send(travelCookie,'/auth/change-password',{currentPassword:'9090909',newPassword:'Traveller123'}),200);
     // Once the password is the owner's own, the confirmed number is enough for every login.
-    const changedLogin = await check(login('9090909.hod','Approver123'),200);
+    await check(app.request('/users/'+approverUser!.id,{method:'PUT',headers:{Origin:origin,
+      'Content-Type':'application/json',Cookie:cookies.get('SUPER_ADMIN')!},body:JSON.stringify({username:'named.approver'})}),200);
+    const changedLogin = await check(login('named.approver','Approver123'),200);
     assert.equal((await changedLogin.json() as { user: { phoneVerificationRequired: boolean } }).user.phoneVerificationRequired,false);
+    await admin`update public.employees set phone='081234500088' where id=${approver.employee.id}`;
+    await check(send(changedLogin.headers.get('Set-Cookie')!.split(';')[0]!,'/trfs'),403);
+    await admin`update public.employees set phone='081234500077' where id=${approver.employee.id}`;
     // An HR reset issues the employee ID again, so the next temporary password needs a new code.
     await invoke('HR','/employee-management',{action:'reset_password',employeeId:approver.employee.id,operationKey:randomUUID(),remarks:'Reset before OTP'});
-    const afterReset = await check(login('9090909.hod','9090909'),200);
+    const afterReset = await check(login('named.approver','9090909'),200);
     assert.equal((await afterReset.json() as { user: { phoneVerificationRequired: boolean } }).user.phoneVerificationRequired,true);
   } finally {
     delete process.env.PHONE_VERIFICATION;
@@ -408,14 +572,14 @@ try {
   const [approverReset] = await admin`select password_hash,must_change_password from public.users where id=${approverUser!.id}`;
   assert.equal(approverReset?.must_change_password,true);
   assert.ok(await verify(approverReset!.password_hash,'9090909'),'an HR reset also resets the approver login');
-  const approverCookie2 = (await check(login('9090909.hod','9090909'),200)).headers.get('Set-Cookie')!.split(';')[0]!;
+  const approverCookie2 = (await check(login('named.approver','9090909'),200)).headers.get('Set-Cookie')!.split(';')[0]!;
   await invoke('HR','/employee-management',{action:'set_active',employeeId:approver.employee.id,isActive:false,operationKey:randomUUID(),remarks:'Approver leaves'});
   assert.equal((await admin`select is_active from public.users where id=${approverUser!.id}`)[0]?.is_active,false);
   await check(app.request('/auth/me',{headers:{Cookie:approverCookie2}}),401);
-  await check(login('9090909.hod','9090909'),401);
+  await check(login('named.approver','9090909'),401);
   // Even if the approver login were left active, the inactive employee blocks it.
   await admin`update public.users set is_active=true where id=${approverUser!.id}`;
-  await check(login('9090909.hod','9090909'),401);
+  await check(login('named.approver','9090909'),401);
   await admin`update public.users set is_active=false where id=${approverUser!.id}`;
   const recallInput = { employeeId:owner!.id, approvedLeaveStart:'2026-11-01', approvedLeaveEnd:'2026-11-14',proposedReturnDate:'2026-11-07',reason:'Operational need' };
   const createRecall = async (role: UserRole='HOD', employeeId=owner!.id) => {
@@ -446,8 +610,65 @@ try {
     item=await recallAction(item.id,'ga_start','GA');
     await admin`update public.trfs set status='GA_PROCESSED' where id=${item.linked_trf!.id}`;
     if(status==='GA_PROCESSING') return item;
-    return await recallAction(item.id,'travel_booked','GA');
+    item=await recallAction(item.id,'travel_booked','GA');
+    if (status==='RETURNED_TO_SITE') {
+      // Reproduce a legacy confirmation awaiting OS recovery, without generating the ledger yet.
+      await admin`update public.early_recall_requests set status='RETURNED_TO_SITE',actual_return_date=${recallInput.proposedReturnDate},
+        actual_return_confirmed_by_user_id=${userIds.get('GA')!},actual_return_confirmed_at=now() where id=${item.id}`;
+      item.status='RETURNED_TO_SITE';
+    }
+    return item;
   };
+  const reviewStages = {
+    hr_validate: ['PENDING_HR_VALIDATION','hr_validate_early_recall_request'],
+    pm_approve: ['PENDING_PM_APPROVAL','pm_approve_early_recall_request'],
+    ga_start: ['PM_APPROVED','start_early_recall_ga_processing'],
+    travel_booked: ['GA_PROCESSING','mark_early_recall_travel_booked'],
+    confirm_return: ['TRAVEL_BOOKED','confirm_early_recall_actual_return'],
+  } as const;
+  const [inactivePic] = await admin`insert into public.employees(employee_code,employee_name,department,is_active)
+    values ('WP4-INACTIVE-PIC','Inactive PIC Fixture','Approver Fixtures',false) returning id`;
+  const businessState = async () => (await admin`select jsonb_build_object(
+    'recalls',(select jsonb_agg(r order by r.id) from public.early_recall_requests r),
+    'trfs',(select jsonb_agg(t order by t.id) from public.trfs t),
+    'history',(select jsonb_agg(h order by h.id) from public.early_recall_status_history h),
+    'outbox',(select jsonb_agg(n order by n.id) from public.notification_outbox n),
+    'os',(select jsonb_agg(l order by l.id) from public.employee_os_ledger l),
+    'cycles',(select jsonb_agg(c order by c.id) from public.employee_site_cycles c)) as state`)[0]!.state;
+  for (const action of Object.keys(reviewStages) as (keyof typeof reviewStages)[]) {
+    const [stage,routine] = reviewStages[action];
+    for (const currentStage of action==='confirm_return' ? [stage,'RETURNED_TO_SITE'] : [stage]) {
+      for (const role of RECALL_ACTION_ROLES[action]) {
+        const item = await prepareRecall(currentStage);
+        const actorId = userIds.get(role)!;
+        const [previous] = await admin`select account_employee_id from public.users where id=${actorId}`;
+        const before = await businessState();
+        try {
+          for (const mapping of ['self','unmapped','inactive'] as const) {
+            await admin`update public.users set account_employee_id=${mapping==='self' ? owner!.id : mapping==='inactive' ? inactivePic!.id : null} where id=${actorId}`;
+            const params = [actorId,item.id,...(action==='confirm_return' ? [recallInput.proposedReturnDate] : [])];
+            const dateArg = action==='confirm_return' ? ',$3::date' : '';
+            await assert.rejects(runtime!.unsafe(`select * from public.${routine}($1::uuid,$2::uuid${dateArg})`,params),
+              (error: unknown) => error instanceof Error && 'code' in error && error.code==='42501'
+                && /PIC akun role|Pengajuan pribadi/.test(error.message), `${action}/${currentStage}/${role}/${mapping}: database review guard`);
+            assert.deepEqual(await businessState(),before,`${action}/${role}/${mapping}: SQL rollback`);
+            const denied = await check(request(role,'/early-recall-workflow',{action,earlyRecallId:item.id,
+              ...(action==='confirm_return' ? {actualReturnDate:recallInput.proposedReturnDate} : {})}),mapping==='inactive' ? 401 : 403);
+            if (mapping!=='inactive') assert.match((await denied.json() as {message:string}).message,/PIC akun role|Pengajuan pribadi/);
+            assert.deepEqual(await businessState(),before,`${action}/${role}/${mapping}: API rollback`);
+          }
+        } finally { await admin`update public.users set account_employee_id=${previous!.account_employee_id} where id=${actorId}`; }
+        if (currentStage==='RETURNED_TO_SITE') {
+          const call = () => runtime!.unsafe(`select * from public.${routine}($1::uuid,$2::uuid,$3::date)`,
+            [actorId,item.id,recallInput.proposedReturnDate]);
+          assert.equal((await call())[0]!.already_generated,false,'independent PIC can recover pending OS');
+          const recovered = await businessState();
+          assert.equal((await call())[0]!.already_generated,true,'OS recovery remains idempotent');
+          assert.deepEqual(await businessState(),recovered,'SQL recovery retry creates no duplicate ledger/history');
+        }
+      }
+    }
+  }
   // The linked request is created by the real recall workflow, not inserted as a TRF fixture.
   const editableRecall = await prepareRecall('PM_APPROVED');
   const linkedTrfId = editableRecall.linked_trf!.id;
