@@ -30,7 +30,8 @@ try {
   await writeFile(file, `${header}\n${profile}\n`);
   let result = run(true); assert.equal(result.status, 0, result.stderr);
   const [employee] = await db`select * from employees where employee_code='9000001'`;
-  const [user] = await db`select id,password_hash,must_change_password from users where employee_id=${employee!.id}`;
+  const [user] = await db`select id,username,password_hash,must_change_password from users where employee_id=${employee!.id}`;
+  assert.equal(user!.username, 'source.employee');
   check(user!.must_change_password);
   const sourceHeader = `${header},roster_code,company_id,supervisor_id,supervisor_name,site_location_id,Planned_D1,employee_status`;
   const sourceLine = `${profile},6:2,DEMO,9000002,Source Supervisor,Source Site,${date},D7 (estimasi)`;
@@ -70,6 +71,7 @@ try {
   check((await db`select p.code from employee_roster_assignments a join roster_patterns p on p.id=a.roster_pattern_id where a.employee_id=${employee!.id}`)[0]!.code === '6:2');
   const [unchanged] = await db`select password_hash,must_change_password from users where id=${user!.id}`;
   check(unchanged!.password_hash === user!.password_hash); check(unchanged!.must_change_password === user!.must_change_password);
+  check((await db`select username from users where id=${user!.id}`)[0]!.username === 'source.employee');
   check(Number((await db`select count(*) as n from users`)[0]!.n) === 2);
   console.log(`Employee source import integration passed: ${checks} checks; explicit roster, dry-run rollback, planned-only cycles, raw source, replay and credential preservation.`);
 } finally { await db.end(); await rm(folder, { recursive: true, force: true }); }

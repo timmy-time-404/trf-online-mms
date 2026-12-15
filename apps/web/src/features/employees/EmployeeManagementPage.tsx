@@ -1768,8 +1768,11 @@ React.FC = () => {
                       </p>
 
                       <p className="mt-1 text-sm text-amber-800">
-                        Username sama
-                        dengan Employee ID.
+                        Username dibuat dari
+                        nama employee. Jika sudah
+                        dipakai, sistem menambahkan
+                        pembeda. Username ditampilkan
+                        setelah akun dibuat.
                         Password awal juga
                         Employee ID,
                         wajib diganti saat login

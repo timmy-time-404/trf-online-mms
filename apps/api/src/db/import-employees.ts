@@ -9,8 +9,8 @@ import { syncEmployeeSource } from './sync-employee-source.ts';
 /**
  * Imports the HR employee list (docs/deployment.md, "Import data karyawan").
  *
- * Adds missing departments to the master data. Per employee: the employee, an EMPLOYEE login (username and first password = employee ID, must be
- * changed at first login) and the roster from the grade interval. No site cycle yet: HR sets the site
+ * Adds missing departments to the master data. Per employee: the employee, an EMPLOYEE login (default username from the name;
+ * first password = employee ID, changed at first login) and the explicit roster or legacy grade fallback. HR sets the site
  * and D1 in Employee Management > Edit, which creates the first cycle. An app_role other than EMPLOYEE
  * adds a second login (`<id>.<role>`) on the same email.
  *
