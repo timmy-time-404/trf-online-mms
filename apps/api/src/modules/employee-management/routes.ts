@@ -42,7 +42,9 @@ export function createEmployeeManagementRoutes(db: Database, origin: string) {
         const sources = new Map(ids.length ? (await tx<{ employee_id: string; after_data: { source: ImportRow['source']; sourceAsOfDate?: string } }[]>`
           select distinct on (employee_id) employee_id,after_data from public.employee_management_audit
           where employee_id in ${tx(ids)} and operation_key like 'EMPLOYEE_SOURCE:%' and jsonb_typeof(after_data->'source')='object'
-          order by employee_id,created_at desc,operation_key desc`).map(row => [row.employee_id, {
+          order by employee_id,
+            case when after_data->>'sourceAsOfDate' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then after_data->>'sourceAsOfDate' end desc nulls last,
+            created_at desc,operation_key desc`).map(row => [row.employee_id, {
             ...row.after_data.source, asOfDate: row.after_data.sourceAsOfDate ?? null,
             statusInfo: parseSourceStatus(String(row.after_data.source.status ?? '')),
           }]) : []);

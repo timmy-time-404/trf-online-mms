@@ -172,13 +172,14 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
             <label htmlFor="user-pic" className="text-sm font-medium">Employee pemilik akun (PIC){form.role !== 'SUPER_ADMIN' && ' *'}</label>
             <select id="user-pic" className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
               value={form.account_employee_id} onChange={(event) => setForm({ ...form, account_employee_id: event.target.value })}
-              disabled={picLoading || picError}>
+              disabled={isEdit || picLoading || picError}>
               <option value="">{picLoading ? 'Memuat Employee...' : 'Pilih PIC resmi'}</option>
               {picOptions.map((employee) => <option key={employee.id} value={employee.id}>
                 {employee.employeeName} · {employee.employeeCode} · {employee.department}
               </option>)}
             </select>
             <p className="text-sm text-gray-600">Akun Employee tetap untuk pengajuan pribadi. Akun role dipegang satu PIC dan tidak boleh memproses pengajuannya sendiri.</p>
+            {isEdit && <p className="text-sm text-gray-600">PIC akun ini tetap. Untuk pengganti, nonaktifkan akun lama dan buat akun role baru agar kredensial serta riwayat tiap orang tetap terpisah.</p>}
             {picError && <p role="alert" className="text-sm text-red-700">Daftar PIC gagal dimuat. Tutup lalu buka kembali formulir untuk mencoba lagi.</p>}
           </div>}
 

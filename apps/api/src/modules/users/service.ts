@@ -55,6 +55,8 @@ export const createUsersService = (db: Database) => ({
   update: async (actor: Actor, id: string, input: z.output<typeof userPatch>) => db.begin(async (tx) => {
     await lockAdminAvailability(tx);
     const before = found(await repo.find(tx, id, true));
+    if (input.account_employee_id !== undefined && input.account_employee_id !== before.account_employee_id)
+      throw new HTTPException(409, { message: 'PIC akun yang sudah ada tidak dapat dipindahkan. Nonaktifkan akun lama dan buat akun role baru untuk PIC pengganti.' });
     const final = { role: input.role ?? before.role, department: input.department === undefined ? before.department : input.department,
       employee_id: input.employee_id === undefined ? before.employee_id : input.employee_id,
       account_employee_id: input.account_employee_id === undefined ? before.account_employee_id : input.account_employee_id };

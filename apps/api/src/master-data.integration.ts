@@ -68,6 +68,15 @@ try {
     items:{employee_id:string;sourceInfo?:{status:string;asOfDate:string;statusInfo:{dayNumber:number}}}[]};
   const sourceInfo = sourceList.items.find(row=>row.employee_id===owner)?.sourceInfo;
   assert.equal(sourceInfo?.status,'D23');assert.equal(sourceInfo?.asOfDate,'2026-12-15');assert.equal(sourceInfo?.statusInfo.dayNumber,23);
+  // An older snapshot arriving later must not replace the newer source day.
+  for (const sourceAsOfDate of ['2026-12-14', null]) {
+    await admin`insert into employee_management_audit(operation_key,action,employee_id,employee_code_snapshot,actor_user_id,after_data,created_at)
+      values (${`EMPLOYEE_SOURCE:${randomUUID()}`},'UPDATE',${owner},'SOURCE-FIXTURE',${roleUsers.get('SUPER_ADMIN')!},
+      ${JSON.stringify({sourceAsOfDate,source:{companyCode:'DEMO',supervisorCode:'9000002',supervisorName:'Source Supervisor',siteName:'Source Site',plannedD1:'2026-12-26',status:'D22'}})}::jsonb,
+      now()+interval '1 day')`;
+  }
+  const orderedSources = await (await expectStatus(request('HR','/employee-management','POST',{action:'list'}),200)).json() as typeof sourceList;
+  assert.equal(orderedSources.items.find(row=>row.employee_id===owner)?.sourceInfo?.status,'D23');
   await expectStatus(request('SUPER_ADMIN','/users','POST',{...body,account_employee_id:null}),400);
   await expectStatus(request('SUPER_ADMIN','/users','POST',{...body,account_employee_id:randomUUID()}),400);
   await expectStatus(request(null,'/locations','POST',{name:'Test Site',code:'SITE-TEST'}),401);
@@ -94,6 +103,13 @@ try {
   assert.ok(secret);
   assert.ok(secret?.password_hash.startsWith('$argon2id$'));
   assert.ok(await verify(secret.password_hash, managed.temporaryPassword));
+  // A role account remains tied to the person who owns its credentials and history.
+  await expectStatus(request('SUPER_ADMIN','/users/'+managed.user.id,'PUT',{account_employee_id:colleague}),409);
+  await expectStatus(request('SUPER_ADMIN','/users/'+managed.user.id,'PUT',{account_employee_id:null}),409);
+  await expectStatus(request('SUPER_ADMIN','/users/'+roleUsers.get('HR')!,'PUT',{account_employee_id:colleague}),409);
+  const [ownerAfterRejectedTransfer] = await admin`select account_employee_id,password_hash from users where id=${managed.user.id}`;
+  assert.equal(ownerAfterRejectedTransfer!.account_employee_id,owner);
+  assert.equal(ownerAfterRejectedTransfer!.password_hash,secret.password_hash);
   const second = await (await expectStatus(request('SUPER_ADMIN', '/users', 'POST', { ...body, username: randomUUID(), email: 'second@example.invalid' }), 201)).json() as typeof managed;
   users.push(second.user.id); assert.equal(second.temporaryPassword, managedOwner!.employee_code);
   const [secondSecret] = await admin`select password_hash from users where id=${second.user.id}`;

@@ -110,7 +110,9 @@ Import menambahkan department yang belum ada ke master data. Per karyawan, impor
 
 Kolom sumber tambahan `company_id`, `supervisor_id`, `supervisor_name`, `site_location_id` (nama SITE), `Planned_D1` (YYYY-MM-DD) dan `employee_status` disimpan pada audit sumber dengan hash file. SITE resmi dibuat/dicocokkan berdasarkan nama dan kode unik. Status mentah termasuk estimasi tidak diterjemahkan menjadi aktif/nonaktif, kedatangan aktual, cuti atau OS.
 
-Bila file memuat status harian, wajib isi `IMPORT_SOURCE_AS_OF=YYYY-MM-DD` menurut tanggal acuan sumber, bukan tanggal saat file diimpor. Ringkasan dan raw calendar dapat berasal dari hari berbeda; sel kosong tidak membuktikan bahwa status sebelumnya masih berlaku. Employee Management menampilkan tanggal snapshot HR secara terpisah dari keadaan operasional aktual.
+Bila file memuat status harian, wajib isi `IMPORT_SOURCE_AS_OF=YYYY-MM-DD` menurut tanggal acuan sumber, bukan tanggal saat file diimpor. Ringkasan dan raw calendar dapat berasal dari hari berbeda; sel kosong tidak membuktikan bahwa status sebelumnya masih berlaku. Employee Management memilih tanggal sumber terbaru; waktu impor menjadi penentu koreksi untuk tanggal yang sama, sedangkan snapshot tanpa tanggal berada setelah snapshot bertanggal. Tanggal snapshot HR ditampilkan terpisah dari keadaan operasional aktual.
+
+PIC ditetapkan saat membuat akun role dan tidak dapat diganti pada akun yang sudah ada. Untuk pergantian PIC atau akun legacy yang belum dipetakan, buat akun baru dengan pemilik resmi lalu nonaktifkan akun lama. Password lama tidak boleh memberi akses atas identitas PIC baru.
 
 Untuk Employee lama, `IMPORT_SYNC=1` mengoreksi penugasan roster INITIAL_IMPORT yang belum mempunyai cycle/TRF/OS dan menyimpan snapshot sumber. Profil yang berbeda harus direkonsiliasi melalui Employee Management terlebih dahulu. Password dan akun lama tidak direset. Default-nya tanggal sumber hanya dicatat; gunakan `IMPORT_PLAN_CYCLES=1` setelah makna Planned D1 dikonfirmasi HR untuk membuat cycle PLANNED tanpa tanggal aktual. Cycle yang sudah ada harus identik atau ditinjau melalui Employee Management, bukan ditimpa.
 
