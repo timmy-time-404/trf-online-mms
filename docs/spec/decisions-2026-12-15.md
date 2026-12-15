@@ -1,5 +1,7 @@
 # Keputusan pemilik proyek — 15 Desember 2026
 
+Aturan pengajuan pribadi pada catatan ini digantikan oleh [keputusan 16 Desember](decisions-2026-12-16.md). Catatan lainnya tetap berlaku.
+
 Keputusan sesi persiapan penggunaan nyata. Daftar PIC resmi belum ditetapkan dan tidak boleh ditebak dari jabatan atau relasi supervisor.
 
 | Topik | Keputusan |
