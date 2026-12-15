@@ -42,8 +42,8 @@ export async function transitionEmployeeLogins(tx: postgres.TransactionSql, acto
       previousUsername: String(user.username), username: String(allocated!.username) };
     await tx`update public.users set username=${change.username} where id=${user.id}`;
     await tx`insert into public.admin_audit(actor_user_id,entity,entity_id,action,before_data,after_data)
-      values (${actor.id},'USER',${user.id},'UPDATE',${JSON.stringify({username:change.previousUsername})}::jsonb,
-        ${JSON.stringify({username:change.username,source:'EMPLOYEE_LOGIN_TRANSITION'})}::jsonb)`;
+      values (${actor.id},'USER',${user.id},'UPDATE',jsonb_build_object('username',${change.previousUsername}::text),
+        jsonb_build_object('username',${change.username}::text,'source','EMPLOYEE_LOGIN_TRANSITION'))`;
     changes.push(change);
   }
   // A cloned database can retain user IDs and its name; bind approval to the actual cluster and connection too.

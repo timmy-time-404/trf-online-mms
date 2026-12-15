@@ -132,6 +132,9 @@ try {
   check(transitioned!.password_hash===user!.password_hash && transitioned!.must_change_password===user!.must_change_password);
   check(transitioned!.employee_id===employee!.id && transitioned!.account_employee_id===employee!.id);
   check(Number((await db`select count(*) as n from admin_audit where entity_id=${user!.id}`)[0]!.n)===1);
+  const [audit]=await db`select before_data,after_data from admin_audit where entity_id=${user!.id}`;
+  assert.deepEqual(audit!.before_data,{username:'9000001'});
+  assert.deepEqual(audit!.after_data,{username:'source.employee.9000001',source:'EMPLOYEE_LOGIN_TRANSITION'});
   assert.notEqual(transition(true,plan.digest).status,0,'applied plans cannot silently rename again');
   console.log(`Employee source import integration passed: ${checks} checks; explicit roster, dry-run rollback, planned-only cycles, raw source, replay and credential preservation.`);
 } finally { await db.end(); await rm(folder, { recursive: true, force: true }); }
