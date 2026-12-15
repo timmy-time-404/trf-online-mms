@@ -117,6 +117,31 @@ try {
     assert.equal((await admin`select password_hash from public.users where id=${profileOnlyUser!.id}`)[0]!.password_hash,profileOnlyUser!.password_hash);
   }
   const incompleteUpdate={action:'update',...profileWithoutSchedule,employeeId:profileOnlyEmployee!.id,operationKey:randomUUID()};
+  const clearBirth={...incompleteUpdate,birthDate:null,operationKey:randomUUID()};
+  await invoke('HR','/employee-management',clearBirth);
+  assert.equal((await admin`select birth_date::text as d from public.employees where id=${profileOnlyEmployee!.id}`)[0]!.d,null);
+  const [birthAudit]=await admin`select before_data,after_data from public.admin_audit where entity='EMPLOYEE'
+    and entity_id=${profileOnlyEmployee!.id} and after_data->>'operationKey'=${clearBirth.operationKey}`;
+  assert.equal(birthAudit!.before_data.birth_date,'1995-08-17');
+  assert.equal(birthAudit!.after_data.birth_date,null);
+  await invoke('HR','/employee-management',clearBirth);
+  assert.equal((await admin`select count(*)::int as n from public.admin_audit where entity='EMPLOYEE'
+    and entity_id=${profileOnlyEmployee!.id} and after_data->>'operationKey'=${clearBirth.operationKey}`)[0]!.n,1);
+  await invoke('SUPER_ADMIN','/employee-management',{...clearBirth,birthDate:'1996-02-29',operationKey:randomUUID()});
+  const omittedBirth={...clearBirth,birthDate:undefined,operationKey:randomUUID()};
+  await invoke('HR','/employee-management',omittedBirth);
+  assert.equal((await admin`select birth_date::text as d from public.employees where id=${profileOnlyEmployee!.id}`)[0]!.d,'1996-02-29');
+  for (const birthDate of ['','1996-02-30','invalid'])
+    await invoke('HR','/employee-management',{...clearBirth,birthDate,operationKey:randomUUID()},400);
+  const rollbackBirth={...clearBirth,employeeName:'DOB must roll back',operationKey:randomUUID()};
+  await admin`revoke insert on public.admin_audit from trf_auth_runtime`;
+  try { await invoke('HR','/employee-management',rollbackBirth,500); }
+  finally { await admin`grant insert on public.admin_audit to trf_auth_runtime`; }
+  assert.equal((await admin`select birth_date::text as d from public.employees where id=${profileOnlyEmployee!.id}`)[0]!.d,'1996-02-29');
+  assert.notEqual((await admin`select employee_name from public.employees where id=${profileOnlyEmployee!.id}`)[0]!.employee_name,'DOB must roll back');
+  assert.equal((await admin`select count(*)::int as n from public.employee_management_audit where operation_key=${rollbackBirth.operationKey}`)[0]!.n,0);
+  assert.deepEqual(await admin`select * from public.employee_roster_assignments where employee_id=${profileOnlyEmployee!.id}`,initialAssignment);
+  assert.equal((await admin`select password_hash from public.users where id=${profileOnlyUser!.id}`)[0]!.password_hash,profileOnlyUser!.password_hash);
   for(const partial of [{rosterCode:'8:2'},{siteLocationId:site.id},{plannedD1:'2026-10-01'}])
     await invoke('HR','/employee-management',{...incompleteUpdate,...partial},400);
   await invoke('EMPLOYEE','/employee-management',incompleteUpdate,403);
