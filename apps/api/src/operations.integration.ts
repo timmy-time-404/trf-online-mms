@@ -100,21 +100,47 @@ try {
   for (const role of ['HR', 'SUPER_ADMIN'] as const) {
     await invoke(role,'/employee-management',{action:'create',...profile,phone:'WA: 081200000001',employeeCode:'INVALID-PHONE',operationKey:randomUUID()},400);
   }
+  await admin`insert into public.users(username,email,role,is_active) values ('1234567','numeric-legacy@example.invalid','GA',false)`;
   const onboard = await invoke('HR','/employee-management',{action:'create',...profile,employeeCode:'1234567',operationKey});
   const credentials = onboard.credentials as { username: string; temporaryPassword: string; shownOnce: boolean };
   assert.equal(credentials.shownOnce,true);
+  assert.equal(credentials.username,'onboarded.employee');
+  assert.equal((await admin`select username from public.users where email='numeric-legacy@example.invalid'`)[0]!.username,'1234567');
   // 2026-12-07: the first password is the employee ID; the birth date is optional and only stored.
   assert.equal(credentials.temporaryPassword,'1234567');
   const withoutBirthDate: Partial<typeof profile> = { ...profile }; delete withoutBirthDate.birthDate;
   const noBirth = await invoke('HR','/employee-management',{action:'create',...withoutBirthDate,email:'no-birth@example.invalid',employeeCode:'1111111',operationKey:randomUUID()});
   assert.equal((noBirth.credentials as typeof credentials).temporaryPassword,'1111111');
-  const result = onboard.result as { employee: { id: string }; user: { id: string }; site_cycle: { id: string } };
+  assert.equal((noBirth.credentials as typeof credentials).username,'onboarded.employee.1111111');
+  const nameCases = [
+    ['8900001', "  Jos\u00e9 O'Neil  ", 'jose.o.neil'],
+    ['8900002', '\u674e\u660e', 'employee.8900002'],
+    ['8900003', 'A'.repeat(200), 'a'.repeat(100)],
+  ] as const;
+  for (const [employeeCode,employeeName,expectedUsername] of nameCases) {
+    const created = await invoke('HR','/employee-management',{action:'create',...profile,
+      employeeCode,employeeName,operationKey:randomUUID()});
+    assert.equal((created.credentials as typeof credentials).username,expectedUsername);
+    assert.equal((created.credentials as typeof credentials).temporaryPassword,employeeCode);
+  }
+  await admin`insert into public.users(username,email,role,is_active) values ('CASE.COLLISION','case-collision@example.invalid','EMPLOYEE',false)`;
+  const caseCollision = await invoke('SUPER_ADMIN','/employee-management',{action:'create',...profile,
+    employeeCode:'8900004',employeeName:'Case Collision',operationKey:randomUUID()});
+  assert.equal((caseCollision.credentials as typeof credentials).username,'case.collision.8900004');
+  const concurrent = await Promise.all(['8900005','8900006'].map(employeeCode => invoke('HR','/employee-management',{
+    action:'create',...profile,employeeCode,employeeName:'Concurrent Employee',operationKey:randomUUID(),
+  })));
+  const concurrentNames = concurrent.map(r => (r.credentials as typeof credentials).username);
+  assert.equal(new Set(concurrentNames).size,2);
+  assert.ok(concurrentNames.includes('concurrent.employee'));
+  for (const name of concurrentNames) assert.match(name,/^concurrent\.employee(?:\.890000[56])?$/);
+  const result = onboard.result as { employee: { id: string }; user: { id: string; username: string }; site_cycle: { id: string } };
   await invoke('HR','/employee-management',{action:'update',...profile,phone:'WA: 081200000001',employeeId:result.employee.id,operationKey:randomUUID()},400);
   // #98: Users cannot bypass employee deactivation; canonical reactivation is required.
   const disabled = (await invoke('HR','/employee-management',{action:'create',...profile,
     employeeCode:'8888888',operationKey:randomUUID()})).result as typeof result;
   const disabledLogin = () => app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},
-    body:JSON.stringify({username:'8888888',password:'8888888'})});
+    body:JSON.stringify({username:disabled.user.username,password:'8888888'})});
   const secondaryId='00000000-0000-4000-8000-000000000098';
   await admin`insert into public.users(id,username,email,role,employee_id,password_hash,is_active,must_change_password)
     select ${secondaryId},'legacy-secondary','secondary@example.invalid','EMPLOYEE',employee_id,password_hash,true,false
@@ -211,7 +237,7 @@ try {
   // #67: DELETE /employees/:id must deactivate the linked account and revoke its open sessions.
   const legacy = await invoke('HR','/employee-management',{action:'create',...profile,email:'legacy-delete@example.invalid',employeeCode:'3333333',operationKey:randomUUID()});
   const legacyIds = legacy.result as typeof result;
-  const legacyLogin = await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({username:'3333333',password:'3333333'})}),200);
+  const legacyLogin = await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({username:legacyIds.user.username,password:'3333333'})}),200);
   const legacyCookie = legacyLogin.headers.get('Set-Cookie')!.split(';')[0]!;
   await check(app.request('/auth/me',{headers:{Cookie:legacyCookie}}),200);
   const deleteEmployee = (role: UserRole, id: string) => app.request('/employees/'+id,{method:'DELETE',headers:{Origin:origin,Cookie:cookies.get(role)!}});
@@ -223,7 +249,7 @@ try {
   assert.deepEqual({...afterDelete},{employee_active:false,user_active:false,open_sessions:0});
   await check(app.request('/auth/me',{headers:{Cookie:legacyCookie}}),401);
   await check(app.request('/trfs',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','If-Match':'"0"',Cookie:legacyCookie},body:JSON.stringify({draft:true})}),401);
-  await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({username:'3333333',password:'3333333'})}),401);
+  await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({username:legacyIds.user.username,password:'3333333'})}),401);
   assert.equal((await admin`select count(*)::int as n from public.employee_management_audit where employee_id=${legacyIds.employee.id} and action='SET_ACTIVE'`)[0]?.n,1);
   // #66: onboarding -> initial Site In -> Site Out -> Leave Start -> Return, all through the API.
   const first = (await invoke('HR','/employee-management',{action:'create',...profile,email:'initial-site-in@example.invalid',employeeCode:'5555555',operationKey:randomUUID()})).result as typeof result;
@@ -270,7 +296,7 @@ try {
     const mapped = (await invoke('HR','/employee-management',{action:'create',...profile,
       employeeCode,email:`${mapping}@example.invalid`,operationKey:randomUUID()})).result as typeof result;
     const login = await check(app.request('/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},
-      body:JSON.stringify({username:employeeCode,password:employeeCode})}),200);
+      body:JSON.stringify({username:mapped.user.username,password:employeeCode})}),200);
     const mappedCookies = [login.headers.get('Set-Cookie')!.split(';')[0]!];
     // Existing mappings from before role-prerequisite validation must also be revoked.
     if (mapping === 'promoted') {
@@ -345,7 +371,7 @@ try {
   assert.equal(firstPassword,'1234567'); assert.equal(nextPassword,'1234567');
   assert.ok(await verify((await admin`select password_hash from public.users where id=${result.user.id}`)[0]!.password_hash,nextPassword));
   const login = (username: string, secret: string) => app.request('/auth/login',{ method:'POST',headers:{ Origin:origin,'Content-Type':'application/json' },body:JSON.stringify({username,password:secret}) });
-  const loggedIn = await check(login('1234567',nextPassword),200);
+  const loggedIn = await check(login(credentials.username,nextPassword),200);
   const loginCookie = loggedIn.headers.get('Set-Cookie')!.split(';')[0]!;
   await check(app.request('/roster-operations',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',Cookie:loginCookie},body:JSON.stringify({action:'my_summary'})}),403);
   // The temporary password is enforced by the session itself, not only by selected modules.
@@ -353,13 +379,13 @@ try {
   await check(app.request('/auth/me',{headers:{Cookie:loginCookie}}),200);
   // Q3b: an unused temporary password expires after 7 days; an HR reset issues a fresh one.
   await admin`update public.users set temporary_password_set_at=now()-interval '8 days' where id=${result.user.id}`;
-  const expired = await check(login('1234567',nextPassword),403);
+  const expired = await check(login(credentials.username,nextPassword),403);
   assert.match(((await expired.json()) as { message: string }).message, /tidak dipakai selama 7 hari/);
   // Q6b: with PHONE_VERIFICATION=required an employee confirms the WhatsApp number before anything else.
   await admin`update public.users set must_change_password=false where id=${result.user.id}`;
   process.env.PHONE_VERIFICATION = 'required';
   try {
-    const otpLogin = await check(login('1234567',nextPassword),200);
+    const otpLogin = await check(login(credentials.username,nextPassword),200);
     const otpUser = (await otpLogin.json() as { user: { phoneVerificationRequired: boolean; phoneToVerify?: string } }).user;
     assert.equal(otpUser.phoneVerificationRequired,true); assert.equal(otpUser.phoneToVerify,'6282****988');
     const otpCookie = otpLogin.headers.get('Set-Cookie')!.split(';')[0]!;
@@ -407,7 +433,7 @@ try {
     for (const phone of ['','12']) {
       await setPhone(phone, phone ? 400 : 200);
       if (phone) await admin`update public.employees set phone=${phone} where id=${approver.employee.id}`;
-      for (const username of ['9090909','9090909.hod']) {
+      for (const username of [approver.user.username,'9090909.hod']) {
         const missing = await check(login(username,'9090909'),200);
         const user = (await missing.json() as { user: { phoneVerificationRequired: boolean; phoneMissing?: boolean } }).user;
         assert.deepEqual([user.phoneVerificationRequired,user.phoneMissing],[true,true],`${username} with phone "${phone}"`);
@@ -433,7 +459,7 @@ try {
     await check(send(approverCookie,'/auth/change-password',{currentPassword:'9090909',newPassword:'Approver123'}),200);
     // A code confirmed through the approver login does not unlock the other login's temporary
     // password: whoever knows the employee ID could otherwise take it over without the phone.
-    const travelLogin = await check(login('9090909','9090909'),200);
+    const travelLogin = await check(login(approver.user.username,'9090909'),200);
     assert.equal((await travelLogin.json() as { user: { phoneVerificationRequired: boolean } }).user.phoneVerificationRequired,true);
     const travelCookie = travelLogin.headers.get('Set-Cookie')!.split(';')[0]!;
     const travelTakeover = await check(send(travelCookie,'/auth/change-password',{currentPassword:'9090909',newPassword:'Takeover123'}),403);

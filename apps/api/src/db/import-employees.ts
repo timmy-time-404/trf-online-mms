@@ -9,8 +9,8 @@ import { syncEmployeeSource } from './sync-employee-source.ts';
 /**
  * Imports the HR employee list (docs/deployment.md, "Import data karyawan").
  *
- * Adds missing departments to the master data. Per employee: the employee, an EMPLOYEE login (username and first password = employee ID, must be
- * changed at first login) and the roster from the grade interval. No site cycle yet: HR sets the site
+ * Adds missing departments to the master data. Per employee: the employee, an EMPLOYEE login (default username from the name;
+ * first password = employee ID, changed at first login) and the explicit roster or legacy grade fallback. HR sets the site
  * and D1 in Employee Management > Edit, which creates the first cycle. An app_role other than EMPLOYEE
  * adds a second login (`<id>.<role>`) on the same email.
  *
@@ -66,8 +66,6 @@ try {
         const passwordHash = await hash(row.employeeCode);
         const patternId = patterns.get(row.rosterCode);
         if (!patternId) throw new Error(`Roster ${row.rosterCode} belum ada; jalankan bootstrap-production dulu.`);
-        const [taken] = await tx`select 1 from public.users where lower(username)=lower(${row.employeeCode})`;
-        if (taken) throw new Error(`Baris ${row.line}: username ${row.employeeCode} sudah dipakai akun lain.`);
         const [employee] = await tx<{ id: string }[]>`insert into public.employees(employee_code,employee_name,employee_type,
             email,phone,department,section,job_title,join_date,point_of_hire,is_active)
           values (${row.employeeCode},${row.name},'EMPLOYEE',${row.email},${row.phone},${row.department},${row.section},
