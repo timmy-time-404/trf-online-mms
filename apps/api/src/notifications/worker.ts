@@ -95,8 +95,12 @@ export async function deliverDue(db: Database, options: WorkerOptions) {
       }
       const [trf] = row.trf_id ? await db<{ ga_documents: Record<string, unknown> | null }[]>`
         select ga_documents from public.trfs where id=${row.trf_id}` : [];
-      for (const message of renderOutbox(row, trf?.ga_documents ?? null, documentLink)) await send(target!, message);
-      await db`update public.notification_outbox set status='SENT', sent_at=now(), attempts=attempts+1, last_error=null
+      const messages = renderOutbox(row, trf?.ga_documents ?? null, documentLink);
+      for (const message of messages) await send(target!, message);
+      // Fonnte accepts attachments into a queue; its send response does not prove delivery.
+      const deliveryNote = messages.some((message) => message.fileUrl)
+        ? 'Attachment accepted by provider; final delivery unverified.' : null;
+      await db`update public.notification_outbox set status='SENT', sent_at=now(), attempts=attempts+1, last_error=${deliveryNote}
         where id=${row.id}`;
       summary.sent++;
     } catch (error) {
