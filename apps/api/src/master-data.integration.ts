@@ -166,6 +166,31 @@ try {
   await expectStatus(request('SUPER_ADMIN','/users/' + managed.user.id,'PUT',{department:' ' }),400);
   const existingEmployeeUser = roleUsers.get('EMPLOYEE')!;
   await expectStatus(request('SUPER_ADMIN','/users/' + existingEmployeeUser,'PUT',{username:randomUUID()}),200);
+  const [primaryBeforeEdit]=await admin`select * from users where id=${existingEmployeeUser}`;
+  const [profileBeforeEdit]=await admin`select * from employees where id=${owner}`;
+  const editedUsername=`edited.employee.${randomUUID()}`;
+  await expectStatus(request('SUPER_ADMIN','/users/'+existingEmployeeUser,'PUT',{
+    username:editedUsername,email:'edited-employee@example.invalid',role:'EMPLOYEE',department:'Survey'}),200);
+  const [primaryAfterEdit]=await admin`select * from users where id=${existingEmployeeUser}`;
+  assert.equal(primaryAfterEdit!.username,editedUsername);assert.equal(primaryAfterEdit!.email,'edited-employee@example.invalid');
+  assert.equal(primaryAfterEdit!.department,'Survey');assert.equal(primaryAfterEdit!.role,'EMPLOYEE');
+  assert.equal(primaryAfterEdit!.password_hash,primaryBeforeEdit!.password_hash);
+  assert.deepEqual((await admin`select * from employees where id=${owner}`)[0],profileBeforeEdit,'Account edits do not silently transfer the Employee profile');
+  const additionalRole=await (await expectStatus(request('SUPER_ADMIN','/users','POST',{
+    username:`${editedUsername}.hod`,email:'edited-employee@example.invalid',role:'HOD',department:'HRMD',account_employee_id:owner}),201)).json() as typeof managed;
+  users.push(additionalRole.user.id);
+  assert.equal(additionalRole.user.accountEmployeeId,owner);assert.equal(additionalRole.temporaryPassword,managedOwner!.employee_code);
+  assert.deepEqual((await admin`select * from users where id=${existingEmployeeUser}`)[0],primaryAfterEdit,'Adding a role preserves the entire primary account');
+  assert.deepEqual((await admin`select * from employees where id=${owner}`)[0],profileBeforeEdit);
+  const [roleAudit]=await admin`select after_data from admin_audit where entity='USER' and entity_id=${additionalRole.user.id} and action='CREATE'`;
+  assert.equal(roleAudit!.after_data.account_employee_id,owner);
+  // A department change ends the account's active sessions; restore the shared fixture and sign it in again.
+  await expectStatus(request('EMPLOYEE','/notifications'),401);
+  await expectStatus(request('SUPER_ADMIN','/users/'+existingEmployeeUser,'PUT',{department:'HRMD'}),200);
+  const renewedToken=randomBytes(32).toString('base64url');
+  await admin`insert into public.app_sessions(user_id,token_hash,expires_at)
+    values (${existingEmployeeUser},${createHash('sha256').update(renewedToken).digest('hex')},now()+interval '30 minutes')`;
+  cookies.set('EMPLOYEE','__Host-trf-session='+renewedToken);
   await expectStatus(request('SUPER_ADMIN','/users/' + existingEmployeeUser,'PUT',{employee_id:colleague}),400);
   await expectStatus(request('SUPER_ADMIN','/users/' + existingEmployeeUser,'PUT',{employee_id:randomUUID()}),400);
   await expectStatus(request('SUPER_ADMIN','/users/' + existingEmployeeUser,'PUT',{role:'GA'}),400);

@@ -11,3 +11,9 @@ Pemilik menetapkan: **“Izinkan pemilik memproses pengajuan sendiri pada tahap 
 - Antrean dan notifikasi tahap berikutnya menerima akun role pemilik pengajuan. Notifikasi tetap tidak dikirim ke akun yang baru melakukan tindakan itu sendiri.
 - Data dan riwayat lama tidak ditulis ulang. Audit baru mulai berlaku setelah migrasi 0033.
 
+## Edit User dan akun role tambahan
+
+Username, email, role dan department akun dapat diubah melalui User Management. Jika akun yang dipilih adalah Employee dan pengguna memilih role lain, form membuat akun role tambahan untuk Employee yang sama; akun Employee, password dan profil karyawannya dipertahankan. Form menjelaskan perubahan mode dan menyarankan username bersufiks role yang masih bisa diedit. Password awal akun role mengikuti Employee ID pemiliknya dan tetap wajib diganti/verifikasi OTP.
+
+Perubahan department akun tidak memindahkan department profil karyawan atau menulis ulang roster. Transfer karyawan beserta keputusan akun role terkait tetap melalui Employee Management. PIC akun yang sudah ada tetap terikat ke orang semula; pergantian orang menggunakan akun baru. Validasi server dan perlindungan Super Admin aktif terakhir tetap berlaku.
+
