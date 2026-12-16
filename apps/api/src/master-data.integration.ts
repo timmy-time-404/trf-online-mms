@@ -229,6 +229,17 @@ try {
   }
   const refs = await (await expectStatus(request('EMPLOYEE', '/reference'), 200)).json() as { departments: string[]; transports: string[] };
   assert.ok(refs.departments.includes('WP3 Dept') && !refs.departments.includes('WP3 Hidden') && refs.transports.includes('WP3 Car'));
+  const carCities = await (await expectStatus(request('EMPLOYEE', '/locations?keyword=bolaang&types=CITY,SITE&provinces=Sulawesi%20Utara'), 200))
+    .json() as { name: string; type: string; province: string }[];
+  assert.equal(carCities.length, 4);
+  assert.ok(carCities.every((city) => city.type === 'CITY' && city.province === 'Sulawesi Utara'));
+  const gorontaloCities = await (await expectStatus(request('EMPLOYEE', '/locations?keyword=gorontalo&types=CITY,SITE'), 200))
+    .json() as { name: string; type: string; province: string }[];
+  for (const name of ['Gorontalo', 'Gorontalo Utara', 'Kota Gorontalo'])
+    assert.ok(gorontaloCities.some((city) => city.name === name && city.type === 'CITY' && city.province === 'Gorontalo'));
+  const flightLocations = await (await expectStatus(request('EMPLOYEE', '/locations?keyword=manado&types=AIRPORT'), 200))
+    .json() as { type: string }[];
+  assert.ok(flightLocations.every((location) => location.type === 'AIRPORT'));
   for (let i = 0; i < 12; i++) {
     const id = randomUUID(); locations.push(id); await admin`insert into public.locations(id,name,type,is_active) values (${id},${'WP3 City ' + i},'CITY',true)`;
   }
