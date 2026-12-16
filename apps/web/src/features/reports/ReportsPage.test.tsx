@@ -17,7 +17,7 @@ const deferred = () => {
   const promise = new Promise((done, fail) => { resolve = done; reject = fail; });
   return { promise, resolve, reject };
 };
-const item = { id:'trf-b', trfNumber:'TRF-B', employeeName:'Dummy EMPLOYEE', department:'HRMD',
+const item = { id:'trf-b', trfNumber:'TRF-B', employeeName:'Dummy EMPLOYEE', employeeCode:'8920001', department:'HRMD',
   status:'GA_PROCESSED', createdAt:'2026-12-02T00:00:00Z', outcome:'DONE',
   stages:{DRAFT:0,ADMIN_DEPT:1,HOD:1,HR:1,PM:1,GA:1,REVISION:0},
   totalDays:5,closedAt:'2026-12-02T00:00:00Z',overTarget:false };
