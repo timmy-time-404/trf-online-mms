@@ -25,7 +25,9 @@ for(const viewport of [{width:1440,height:1000},{width:390,height:844}]){
    const username=`edited.fixture.${suffix}`,email=`edited.${suffix}@example.invalid`;
    await edit.getByLabel('Username',{exact:true}).fill(username);await edit.getByLabel('Email',{exact:true}).fill(email);
    await edit.getByLabel('Department',{exact:true}).selectOption('HRMD');
-   const box=await edit.boundingBox();expect(box).not.toBeNull();expect(box!.y).toBeGreaterThanOrEqual(0);expect(box!.y+box!.height).toBeLessThanOrEqual(viewport.height);
+   // Measure the settled dialog: a single sample on a slow CI runner can land mid-layout.
+   await expect.poll(async()=>{const box=await edit.boundingBox();return !!box&&box.y>=0&&box.y+box.height<=viewport.height;},
+    {message:'Edit User dialog fits inside the viewport'}).toBe(true);
    await page.screenshot({path:`test-results/user-edit-fields-${viewport.width}.png`});
    const saved=page.waitForResponse(r=>r.url().endsWith(`/users/${primaryId}`)&&r.request().method()==='PUT');
    await edit.getByRole('button',{name:'Save',exact:true}).click();expect((await saved).status()).toBe(200);await expect(edit).toBeHidden();
