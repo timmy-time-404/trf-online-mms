@@ -24,7 +24,7 @@ for(const viewport of [{width:1440,height:1000},{width:390,height:844}]){
    for(const label of ['Username','Email','Role','Department'])await expect(edit.getByLabel(label,{exact:true})).toBeEnabled();
    const username=`edited.fixture.${suffix}`,email=`edited.${suffix}@example.invalid`;
    await edit.getByLabel('Username',{exact:true}).fill(username);await edit.getByLabel('Email',{exact:true}).fill(email);
-   await edit.getByLabel('Department',{exact:true}).fill('Survey');
+   await edit.getByLabel('Department',{exact:true}).selectOption('Survey');
    const box=await edit.boundingBox();expect(box).not.toBeNull();expect(box!.y).toBeGreaterThanOrEqual(0);expect(box!.y+box!.height).toBeLessThanOrEqual(viewport.height);
    await page.screenshot({path:`test-results/user-edit-fields-${viewport.width}.png`});
    const saved=page.waitForResponse(r=>r.url().endsWith(`/users/${primaryId}`)&&r.request().method()==='PUT');
@@ -36,7 +36,7 @@ for(const viewport of [{width:1440,height:1000},{width:390,height:844}]){
    await edit.getByLabel('Role',{exact:true}).selectOption('HOD');
    const extra=page.getByRole('dialog',{name:'Create Role Account',exact:true});
    await expect(extra.getByLabel('Username',{exact:true})).toHaveValue(`${username}.hod`);
-   await extra.getByLabel('Department',{exact:false}).fill('HRMD');
+   await extra.getByLabel('Department',{exact:false}).selectOption('HRMD');
    const roleCreated=page.waitForResponse(r=>r.url().endsWith('/users')&&r.request().method()==='POST');
    await extra.getByRole('button',{name:'Create Role Account',exact:true}).click();const response=await roleCreated;
    expect(response.status()).toBe(201);expect(response.request().postDataJSON().account_employee_id).toBe(employeeId);
