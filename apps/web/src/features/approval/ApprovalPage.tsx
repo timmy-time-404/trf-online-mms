@@ -164,6 +164,7 @@ const ApprovalPage: React.FC = () => {
                 <p className="text-sm font-medium text-gray-900">
                   {trf.employee?.employeeName || 'Unknown Employee'}
                 </p>
+                <p className="text-xs text-gray-600">Employee ID: {trf.employee?.employeeCode ?? '-'}</p>
 
                 <p className="text-sm text-gray-500 mt-1">
                   {formatPurposes(trf.travelPurpose)}
@@ -253,7 +254,7 @@ const ApprovalPage: React.FC = () => {
             {selectedTRF && (
               <div className="rounded-md bg-gray-50 px-3 py-2 text-sm">
                 <p className="font-medium text-gray-900">{selectedTRF.trfNumber}</p>
-                <p className="text-gray-600">{selectedTRF.employee?.employeeName ?? '-'}</p>
+                <p className="text-gray-600">{selectedTRF.employee?.employeeName ?? '-'} · {selectedTRF.employee?.employeeCode ?? '-'}</p>
               </div>
             )}
 

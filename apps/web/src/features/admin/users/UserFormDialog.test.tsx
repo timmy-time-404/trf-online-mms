@@ -77,3 +77,13 @@ it('does not create an unowned role if the Employee record is not linked',async(
  expect(api.create).not.toHaveBeenCalled();expect(api.update).not.toHaveBeenCalled();
  expect(api.error).toHaveBeenCalledWith('Akun Employee belum terhubung ke data karyawan. Periksa data pada halaman Employees.');
 });
+
+it('distinguishes two PIC options with the same name by Employee ID',async()=>{
+ const duplicate={...employee,id:'00000000-0000-4000-8000-000000000004',employeeCode:'8920002'};
+ api.request.mockResolvedValue([employee,duplicate]);
+ await render({...primary,role:'HOD'});
+ const pic=document.getElementById('user-pic') as HTMLSelectElement;
+ const labels=[...pic.options].map(option=>option.textContent ?? '');
+ expect(labels).toEqual(expect.arrayContaining([expect.stringContaining('8920001'),expect.stringContaining('8920002')]));
+ expect(labels.filter(label=>label.includes('Example Employee'))).toHaveLength(2);
+});

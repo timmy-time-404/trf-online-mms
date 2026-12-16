@@ -231,6 +231,7 @@ const ProcessPage: React.FC = () => {
                         <div>
                           <p className="text-xs text-gray-500">Requestor</p>
                           <p className="text-sm font-medium text-gray-900">{trf.employee?.employeeName}</p>
+                          <p className="text-xs text-gray-600">Employee ID: {trf.employee?.employeeCode ?? '-'}</p>
                           <p className="text-xs text-gray-400">{trf.department}</p>
                         </div>
                       </div>
