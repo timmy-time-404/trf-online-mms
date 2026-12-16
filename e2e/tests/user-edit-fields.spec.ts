@@ -24,12 +24,12 @@ for(const viewport of [{width:1440,height:1000},{width:390,height:844}]){
    for(const label of ['Username','Email','Role','Department'])await expect(edit.getByLabel(label,{exact:true})).toBeEnabled();
    const username=`edited.fixture.${suffix}`,email=`edited.${suffix}@example.invalid`;
    await edit.getByLabel('Username',{exact:true}).fill(username);await edit.getByLabel('Email',{exact:true}).fill(email);
-   await edit.getByLabel('Department',{exact:true}).selectOption('Survey');
+   await edit.getByLabel('Department',{exact:true}).selectOption('HRMD');
    const box=await edit.boundingBox();expect(box).not.toBeNull();expect(box!.y).toBeGreaterThanOrEqual(0);expect(box!.y+box!.height).toBeLessThanOrEqual(viewport.height);
    await page.screenshot({path:`test-results/user-edit-fields-${viewport.width}.png`});
    const saved=page.waitForResponse(r=>r.url().endsWith(`/users/${primaryId}`)&&r.request().method()==='PUT');
    await edit.getByRole('button',{name:'Save',exact:true}).click();expect((await saved).status()).toBe(200);await expect(edit).toBeHidden();
-   await page.reload();await expect(row(username)).toContainText(email);await expect(row(username)).toContainText('Survey');
+   await page.reload();await expect(row(username)).toContainText(email);await expect(row(username)).toContainText('HRMD');
    const primaryAfterEdit=(await readUsers()).find((item:{id:string})=>item.id===primaryId);
    expect(primaryAfterEdit.role).toBe('EMPLOYEE');expect(await readProfile()).toEqual(profileBefore);
    await row(username).getByRole('button',{name:'Edit',exact:true}).click();
