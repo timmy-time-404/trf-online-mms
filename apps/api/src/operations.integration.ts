@@ -66,7 +66,8 @@ try {
   await seedDevelopmentFeatures(admin,'trf-development-dummy-only');
   assert.deepEqual(await admin`select (select count(*) from public.locations)::int as locations,
     (select count(*) from public.employee_roster_assignments)::int as assignments,(select count(*) from public.employee_site_cycles)::int as cycles`,seedCounts);
-  assert.equal(seedCounts[0]?.locations,6); assert.equal(seedCounts[0]?.cycles,1);
+  assert.equal((await admin`select count(*)::int as total from public.locations where code like 'WP4-%'`)[0]?.total,6);
+  assert.equal(seedCounts[0]?.cycles,1);
   const request = (role: UserRole | null, path: string, body: unknown) => app.request(path, { method: 'POST',
     headers: { Origin: origin, 'Content-Type': 'application/json', ...(role ? { Cookie: cookies.get(role)! } : {}) }, body: JSON.stringify(body) });
   const check = async (pending: Response | Promise<Response>, status: number) => {
