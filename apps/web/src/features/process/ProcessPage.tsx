@@ -31,7 +31,8 @@ import {
   Ship,
   Send,
   Loader2,
-  Edit
+  Edit,
+  Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiRequest, ApiError } from '@/api/client';
@@ -135,6 +136,29 @@ const ProcessPage: React.FC = () => {
     } finally {
       setIsUploading(false);
       e.target.value = '';
+    }
+  };
+
+  const handleDelete = async (type: string) => {
+    if (!selectedTRF || selectedTRF.status !== 'PM_APPROVED' || isUploading) return;
+    const document = documents[type];
+    if (!document) return;
+    const label = DOCUMENT_LABELS[type] ?? type;
+    if (!window.confirm(`Hapus ${label} "${document.name}"?`)) return;
+    setIsUploading(true);
+    try {
+      const updated = await apiRequest<TRF>(`/trf-documents/${selectedTRF.id}/${type}`, {
+        method: 'DELETE', version: selectedTRF.version ?? 0,
+      });
+      setSelectedTRF(updated);
+      applyDocuments(updated);
+      toast.success(`${label} berhasil dihapus.`);
+    } catch (err) {
+      toast.error(err instanceof ApiError && (err.status === 409 || err.status === 412)
+        ? 'Data sudah diubah orang lain, muat ulang TRF sebelum menghapus dokumen.'
+        : err instanceof Error ? err.message : `Gagal menghapus ${label}.`);
+    } finally {
+      setIsUploading(false);
     }
   };
 
@@ -306,9 +330,14 @@ const ProcessPage: React.FC = () => {
                 className="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer border rounded-md p-1"
               />
               {documents.hotelVoucher && (
-                <a href={documents.hotelVoucher.url} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-700 hover:underline">
-                  {documents.hotelVoucher.name} — buka / unduh (pilih file baru untuk mengganti)
-                </a>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <a href={documents.hotelVoucher.url} target="_blank" rel="noopener noreferrer" className="min-w-0 break-all text-xs text-blue-700 hover:underline">
+                    {documents.hotelVoucher.name} — buka / unduh (pilih file baru untuk mengganti)
+                  </a>
+                  {selectedTRF?.status === 'PM_APPROVED' && <Button type="button" variant="outline" size="sm" className="text-red-700" disabled={isUploading} onClick={() => handleDelete('hotelVoucher')} aria-label={`Hapus Hotel Voucher ${documents.hotelVoucher.name}`}>
+                    <Trash2 className="mr-1 h-4 w-4" /> Hapus
+                  </Button>}
+                </div>
               )}
             </div>
 
@@ -327,9 +356,14 @@ const ProcessPage: React.FC = () => {
                 className="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-green-50 file:text-green-700 hover:file:bg-green-100 cursor-pointer border rounded-md p-1"
               />
               {documents.flightTicket && (
-                <a href={documents.flightTicket.url} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-700 hover:underline">
-                  {documents.flightTicket.name} — buka / unduh (pilih file baru untuk mengganti)
-                </a>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <a href={documents.flightTicket.url} target="_blank" rel="noopener noreferrer" className="min-w-0 break-all text-xs text-blue-700 hover:underline">
+                    {documents.flightTicket.name} — buka / unduh (pilih file baru untuk mengganti)
+                  </a>
+                  {selectedTRF?.status === 'PM_APPROVED' && <Button type="button" variant="outline" size="sm" className="text-red-700" disabled={isUploading} onClick={() => handleDelete('flightTicket')} aria-label={`Hapus Flight Ticket ${documents.flightTicket.name}`}>
+                    <Trash2 className="mr-1 h-4 w-4" /> Hapus
+                  </Button>}
+                </div>
               )}
             </div>
 
@@ -348,9 +382,14 @@ const ProcessPage: React.FC = () => {
                 className="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-cyan-50 file:text-cyan-700 hover:file:bg-cyan-100 cursor-pointer border rounded-md p-1"
               />
               {documents.shipTicket && (
-                <a href={documents.shipTicket.url} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-700 hover:underline">
-                  {documents.shipTicket.name} — buka / unduh (pilih file baru untuk mengganti)
-                </a>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <a href={documents.shipTicket.url} target="_blank" rel="noopener noreferrer" className="min-w-0 break-all text-xs text-blue-700 hover:underline">
+                    {documents.shipTicket.name} — buka / unduh (pilih file baru untuk mengganti)
+                  </a>
+                  {selectedTRF?.status === 'PM_APPROVED' && <Button type="button" variant="outline" size="sm" className="text-red-700" disabled={isUploading} onClick={() => handleDelete('shipTicket')} aria-label={`Hapus Ship Ticket ${documents.shipTicket.name}`}>
+                    <Trash2 className="mr-1 h-4 w-4" /> Hapus
+                  </Button>}
+                </div>
               )}
             </div>
 
