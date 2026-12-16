@@ -18,12 +18,12 @@ test('User Management directs employee onboarding and requires a scoped HOD depa
   await dialog.getByPlaceholder('johndoe').fill(username);
   await dialog.getByPlaceholder('john@example.com').fill(`${username}@example.invalid`);
   await dialog.getByLabel('Role', { exact: true }).selectOption('HOD');
-  await dialog.getByPlaceholder('e.g. IT, HR, Finance').fill('   ');
+  const department = dialog.getByLabel('Department', { exact: false });
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toBeVisible();
-  await expect(page.getByText('Department wajib diisi untuk akun HOD atau ADMIN_DEPT.')).toBeVisible();
+  expect(await department.evaluate((element: HTMLSelectElement) => element.validity.valueMissing)).toBe(true);
 
-  await dialog.getByPlaceholder('e.g. IT, HR, Finance').fill('HRMD');
+  await department.selectOption('HRMD');
   await dialog.getByLabel('Employee pemilik akun (PIC)', { exact: false }).selectOption({ index: 1 });
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('dialog', { name: 'Akun berhasil dibuat' })).toBeVisible();
@@ -32,11 +32,13 @@ test('User Management directs employee onboarding and requires a scoped HOD depa
   await page.getByPlaceholder('Search by username...').fill(username);
   await page.getByRole('row').filter({ hasText:username }).getByRole('button', { name:'Edit' }).click();
   const edit = page.getByRole('dialog', { name:'Edit User' });
-  await edit.getByPlaceholder('e.g. IT, HR, Finance').fill('   ');
+  const editDepartment = edit.getByLabel('Department', { exact: false });
+  await editDepartment.selectOption('');
   await edit.getByRole('button', { name:'Save' }).click();
   await expect(edit).toBeVisible();
-  await edit.getByPlaceholder('e.g. IT, HR, Finance').fill('Survey');
+  expect(await editDepartment.evaluate((element: HTMLSelectElement) => element.validity.valueMissing)).toBe(true);
+  await editDepartment.selectOption('HRMD');
   await edit.getByRole('button', { name:'Save' }).click();
   await expect(edit).toBeHidden();
-  await expect(page.getByRole('row').filter({ hasText:username })).toContainText('Survey');
+  await expect(page.getByRole('row').filter({ hasText:username })).toContainText('HRMD');
 });

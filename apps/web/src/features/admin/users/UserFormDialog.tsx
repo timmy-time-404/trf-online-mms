@@ -15,6 +15,7 @@ import { Link } from "react-router-dom";
 
 import type { Employee, User, UserRole } from "@/types";
 import { apiRequest } from '@/api/client';
+import { getEmployeeManagementMasterData } from '@/lib/employeeManagementApi';
 
 interface Props {
   open: boolean;
@@ -35,6 +36,9 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
   const [picOptions, setPicOptions] = useState<Employee[]>([]);
   const [picLoading, setPicLoading] = useState(false);
   const [picError, setPicError] = useState(false);
+  const [departmentOptions, setDepartmentOptions] = useState<string[]>([]);
+  const [departmentLoading, setDepartmentLoading] = useState(false);
+  const [departmentError, setDepartmentError] = useState(false);
   const closeDialog = (nextOpen: boolean) => { if (!nextOpen) setTemporaryPassword(null); onOpenChange(nextOpen); };
 
   const [form, setForm] = useState<{
@@ -89,6 +93,17 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
       .finally(() => { if (!cancelled) setPicLoading(false); });
     return () => { cancelled = true; };
   }, [open, isEmployeeAccount]);
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setDepartmentLoading(true); setDepartmentError(false);
+    getEmployeeManagementMasterData().then(({ masterData }) => {
+      if (!cancelled) setDepartmentOptions(masterData.departments);
+    }).catch(() => {
+      if (!cancelled) { setDepartmentOptions([]); setDepartmentError(true); }
+    }).finally(() => { if (!cancelled) setDepartmentLoading(false); });
+    return () => { cancelled = true; };
+  }, [open]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -98,6 +113,10 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
     }
     if ((form.role === 'HOD' || form.role === 'ADMIN_DEPT') && !form.department.trim()) {
       toast.error('Department wajib diisi untuk akun HOD atau ADMIN_DEPT.');
+      return;
+    }
+    if ((form.role === 'HOD' || form.role === 'ADMIN_DEPT') && (departmentLoading || departmentError)) {
+      toast.error('Daftar department belum tersedia. Tutup lalu buka kembali formulir.');
       return;
     }
     if (!['EMPLOYEE', 'SUPER_ADMIN'].includes(form.role) && !form.account_employee_id) {
@@ -212,13 +231,20 @@ export default function UserFormDialog({ open, onOpenChange, user }: Props) {
 
           <div className="space-y-2">
             <label htmlFor="user-department" className="text-sm font-medium">Department{(form.role === 'HOD' || form.role === 'ADMIN_DEPT') && ' *'}</label>
-            <Input
+            <select
               id="user-department"
+              className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               value={form.department}
               onChange={(e) => setForm({ ...form, department: e.target.value })}
-              placeholder="e.g. IT, HR, Finance"
               required={form.role === 'HOD' || form.role === 'ADMIN_DEPT'}
-            />
+              aria-describedby={departmentError ? 'user-department-error' : undefined}
+            >
+              <option value="">{departmentLoading ? 'Memuat department...' : 'Pilih department'}</option>
+              {form.department && !departmentOptions.includes(form.department) &&
+                <option value={form.department}>{form.department} (nilai lama)</option>}
+              {departmentOptions.map((department) => <option key={department} value={department}>{department}</option>)}
+            </select>
+            {departmentError && <p id="user-department-error" role="alert" className="text-sm text-red-700">Daftar department gagal dimuat. Tutup lalu buka kembali formulir.</p>}
             {form.role === 'EMPLOYEE' && <p className="text-xs text-gray-500">Department ini berlaku untuk akun. Perubahan department karyawan dilakukan melalui halaman Employees.</p>}
           </div>
 
