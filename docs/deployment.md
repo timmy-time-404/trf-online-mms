@@ -380,7 +380,7 @@ Exit code 0 berarti semua pemeriksaan lulus.
 
 ## CI/CD (deploy otomatis)
 
-Rilis normal: merge ke `main` → workflow **Deploy** → approve di environment `production` → `deploy/release.sh` dijalankan di VPS. Manual tetap bisa:
+Rilis normal: merge ke `main` → workflow **Deploy** → approve di environment `production` → arsip diunggah dan diverifikasi dengan SHA-256 → `deploy/release.sh` dijalankan di VPS. Upload memakai timeout 120 detik per percobaan, SSH keepalive, dan maksimal tiga percobaan. Tahap rilis tidak diulang otomatis; jika koneksi putus saat rilis, periksa `RELEASE_TAG` dan log VPS sebelum mengulang job. Forced command memakai lock agar dua deploy/rollback tidak berjalan bersamaan. Manual tetap bisa:
 
 ```sh
 cd /opt/trf-dev/foundation
@@ -390,7 +390,7 @@ sh deploy/release.sh rollback <tag-sebelumnya>
 
 ### Setup sekali (pemilik repo)
 
-1. Di VPS, `~/.ssh/authorized_keys` root berisi kunci `trf-github-deploy` dengan `restrict,command="sh /opt/trf-dev/foundation/deploy/ci-entry.sh"` — kunci ini hanya bisa `release`/`rollback`.
+1. Di VPS, `~/.ssh/authorized_keys` root berisi kunci `trf-github-deploy` dengan `restrict,command="sh /opt/trf-dev/foundation/deploy/ci-entry.sh"` — kunci ini hanya bisa `upload`/`release`/`rollback`. **Sebelum workflow baru dipakai**, pemilik memasang versi `ci-entry.sh` ini di VPS dan memastikan direktori `/opt/trf-dev/backups/incoming` dapat ditulis serta `flock` tersedia. Rilis pertama dengan protokol baru tidak akan bekerja bila forced command lama masih terpasang.
 2. GitHub Secrets repo: `DEPLOY_SSH_KEY` (private key tersebut), `DEPLOY_KNOWN_HOSTS` (host key VPS), `DEPLOY_HOST` (`root@<ip>`).
 3. GitHub Environment `production`: required reviewer = PM, branch `main` saja.
 
