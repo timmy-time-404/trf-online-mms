@@ -69,6 +69,7 @@ export function renderOutbox(row: OutboxRow, gaDocuments: Json | null,
       remarks: text(p.remarks) || undefined, editedOnly: p.editedOnly === true,
     }) }];
     if (p.newStatus === 'GA_PROCESSED' && row.trf_id && gaDocuments) {
+      messages[0]!.text += '\n\nJika tiket/voucher tidak muncul di WhatsApp, buka detail TRF di aplikasi untuk mengunduh dokumen.';
       for (const [key, doc] of Object.entries(gaDocuments)) {
         if (!doc || typeof doc !== 'object' || !('path' in doc)) continue;
         const label = DOCUMENT_LABELS[key] ?? key;

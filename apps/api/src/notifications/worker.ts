@@ -4,6 +4,18 @@ import { normalizeIndonesianPhone, renderOutbox, type OutboxRow, type OutgoingMe
 
 export type SendWhatsApp = (target: string, message: OutgoingMessage) => Promise<void>;
 
+type FonnteReply = { status: unknown; reason?: unknown; detail?: unknown; requestid?: unknown; id?: unknown };
+const safeRequestId = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+  ? String(value) : typeof value === 'string' && /^\d{1,20}$/.test(value) ? value : undefined;
+const safeReason = (value: unknown) => {
+  if (typeof value !== 'string') return undefined;
+  const reason = value.toLowerCase();
+  if (/file.*(not supported|package|plan)|attachment.*(not supported|package|plan)/.test(reason))
+    return 'attachment not supported by current plan';
+  return ['url invalid', 'url unreachable', 'file format not supported', 'file size must under 4mb',
+    'input invalid', 'insufficient quota', 'target invalid'].find((known) => reason.includes(known));
+};
+
 /** Fonnte REST API; the token never leaves the server (ADR-0008). */
 export const fonnteSender = (token: string): SendWhatsApp => async (target, message) => {
   const form = new FormData();
@@ -19,8 +31,21 @@ export const fonnteSender = (token: string): SendWhatsApp => async (target, mess
   const body: unknown = await response.json().catch(() => null);
   if (!body || typeof body !== 'object' || Array.isArray(body) || !('status' in body))
     throw new Error('Fonnte acknowledgement missing or invalid.');
-  if (body.status !== true) throw new Error(body.status === false
-    ? 'Fonnte rejected delivery.' : 'Fonnte acknowledgement missing or invalid.');
+  const reply = body as FonnteReply;
+  const providerReason = safeReason(reply.reason) ?? safeReason(reply.detail);
+  const requestId = safeRequestId(reply.requestid);
+  if (reply.status !== true || providerReason) {
+    const kind = message.fileUrl ? 'attachment' : 'delivery';
+    throw new Error(reply.status === false || providerReason
+      ? `Fonnte rejected ${kind}: ${providerReason ?? 'reason not provided'}${requestId ? ` (request ${requestId})` : ''}`
+      : 'Fonnte acknowledgement missing or invalid.');
+  }
+  if (message.fileUrl) {
+    const messageIds = Array.isArray(reply.id) ? reply.id.map(safeRequestId).filter((id): id is string => !!id).slice(0, 10) : [];
+    const detail = typeof reply.detail === 'string' && /^success! message (in queue|will be sent|pending)/i.test(reply.detail)
+      ? reply.detail.slice(0, 100) : 'accepted; delivery unconfirmed';
+    console.info('Fonnte attachment queued', { requestId: requestId ?? null, messageIds, detail });
+  }
 };
 
 export interface WorkerOptions {
@@ -70,8 +95,12 @@ export async function deliverDue(db: Database, options: WorkerOptions) {
       }
       const [trf] = row.trf_id ? await db<{ ga_documents: Record<string, unknown> | null }[]>`
         select ga_documents from public.trfs where id=${row.trf_id}` : [];
-      for (const message of renderOutbox(row, trf?.ga_documents ?? null, documentLink)) await send(target!, message);
-      await db`update public.notification_outbox set status='SENT', sent_at=now(), attempts=attempts+1, last_error=null
+      const messages = renderOutbox(row, trf?.ga_documents ?? null, documentLink);
+      for (const message of messages) await send(target!, message);
+      // Fonnte accepts attachments into a queue; its send response does not prove delivery.
+      const deliveryNote = messages.some((message) => message.fileUrl)
+        ? 'Attachment accepted by provider; final delivery unverified.' : null;
+      await db`update public.notification_outbox set status='SENT', sent_at=now(), attempts=attempts+1, last_error=${deliveryNote}
         where id=${row.id}`;
       summary.sent++;
     } catch (error) {

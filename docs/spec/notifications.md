@@ -15,6 +15,10 @@ Sistem lama: semua pengiriman **dipicu dari browser** tanpa `await`, sehingga no
 
 **Backend baru:** pesan WhatsApp ditulis ke `notification_outbox` dalam transaksi yang sama dengan perubahan status, lalu dikirim worker di API (`apps/api/src/notifications/worker.ts`) dengan retry. Nomor di luar `WA_ALLOWLIST` dicatat `SKIPPED`. Dokumen GA dikirim sebagai link bertanda tangan yang terikat ke file dan berlaku 72 jam. Approver berikutnya mendapat notifikasi in-app (lihat bagian berikut), bukan WhatsApp.
 
+Untuk `GA_PROCESSED`, pesan status juga memberi petunjuk mengunduh tiket/voucher dari detail TRF di aplikasi bila lampiran WhatsApp tidak muncul. Menurut [dokumentasi Fonnte](https://docs.fonnte.com/api-send-message/), parameter `url` untuk lampiran hanya tersedia pada paket Super/Advanced/Ultra, dan respons `status: true` dapat berarti pesan baru masuk antrean. Jadi status `SENT` pada outbox berarti permintaan diterima Fonnte, **bukan bukti lampiran sudah sampai di perangkat**. Jika baris memuat lampiran, `last_error` berisi keterangan bahwa pengiriman akhir belum terverifikasi, termasuk saat Fonnte menerima antrean. Respons penolakan yang memuat alasan dikenal dicatat sebagai kegagalan untuk retry; ID permintaan dan pesan lampiran yang diterima antrean dicatat tanpa token, nomor, atau URL dokumen. [Status pesan Fonnte](https://docs.fonnte.com/message-status/) mencakup `Url unreachable` setelah proses pengiriman.
+
+Paket akun dan riwayat pesan pada kejadian 16 Desember 2026 belum dapat diperiksa dari repo. PIC Fonnte perlu membandingkan ID pesan di log API dengan dashboard dan memeriksa paket aktif; PIC Cloudflare perlu melihat Security Events untuk path `/api/public/documents` pada waktu yang sama. Tidak adanya request di log VPS saja belum membuktikan apakah paket menolak lampiran atau request diblokir sebelum mencapai VPS.
+
 ## In-app
 
 Tabel `notifications` (penerima `user_id`, judul, pesan, status dibaca). `apps/web/src/store/notificationStore.ts`, `components/common/NotificationBell.tsx`. Klik notifikasi membuka detail TRF.

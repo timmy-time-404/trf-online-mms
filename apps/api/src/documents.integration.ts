@@ -123,8 +123,9 @@ try {
   assert.equal(sent[0]!.target, '6282398454988');
   assert.match(sent[0]!.message.text, /diproses GA/);
   assert.match(sent[1]!.message.fileUrl ?? '', /\/api\/public\/documents\//);
-  const [row] = await admin`select status,sent_at from public.notification_outbox where trf_id=${t.id}`;
+  const [row] = await admin`select status,sent_at,last_error from public.notification_outbox where trf_id=${t.id}`;
   assert.equal(row?.status, 'SENT'); assert.ok(row?.sent_at);
+  assert.match(row?.last_error ?? '', /attachment.*delivery unverified/i);
   checks += 4;
 
   // Outside the allowlist → SKIPPED, nothing sent.
