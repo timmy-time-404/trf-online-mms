@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { verify } from '@node-rs/argon2';
 import postgres from 'postgres';
@@ -240,6 +241,22 @@ try {
   const flightLocations = await (await expectStatus(request('EMPLOYEE', '/locations?keyword=manado&types=AIRPORT'), 200))
     .json() as { type: string }[];
   assert.ok(flightLocations.every((location) => location.type === 'AIRPORT'));
+  for (const [keyword, type, expected] of [
+    ['Tolitoli', 'CITY', 'Tolitoli'],
+    ['Sultan Iskandar Muda', 'AIRPORT', 'Sultan Iskandar Muda (BTJ) - Aceh'],
+    ['Krueng Geukueh', 'TRAIN_STATION', 'Stasiun Krueng Geukueh - Aceh'],
+    ['Ulee Lheue', 'SEAPORT', 'Pelabuhan Ulee Lheue - Aceh'],
+  ] as const) {
+    const found = await (await expectStatus(request('EMPLOYEE',
+      `/locations?keyword=${encodeURIComponent(keyword)}&types=${type}`), 200)).json() as { name: string; type: string }[];
+    assert.ok(found.some((location) => location.name === expected && location.type === type));
+  }
+  const [beforeReimport] = await admin`select count(*) as total from public.locations`;
+  const locationMigration = readFileSync(resolve(process.env.DB_MIGRATIONS_DIR ?? '../../db/migrations',
+    '0035_travel_locations_excel.sql'), 'utf8');
+  await admin.begin(async (tx) => { await tx.unsafe(locationMigration); });
+  const [afterReimport] = await admin`select count(*) as total from public.locations`;
+  assert.equal(Number(afterReimport?.total), Number(beforeReimport?.total), 'Location import must be idempotent');
   for (let i = 0; i < 12; i++) {
     const id = randomUUID(); locations.push(id); await admin`insert into public.locations(id,name,type,is_active) values (${id},${'WP3 City ' + i},'CITY',true)`;
   }
