@@ -84,3 +84,10 @@ it('distinguishes a server failure from a missing record and lets the user retry
   expect(container.textContent).toContain('Delete');
   expect(container.textContent).not.toContain('TRF gagal dimuat');
 });
+
+it('shows an explicit zero allowance instead of hiding the HR decision', async () => {
+  route.id = 'zero-lumpsum';
+  vi.mocked(apiRequest).mockResolvedValueOnce({ id: route.id, trfNumber: 'TRF-1', status: 'HR_APPROVED', lumpsumAmount: 0 });
+  await act(async () => root.render(<TRFDetailPage />));
+  expect(container.textContent).toContain('Rp0 (tanpa lumpsum)');
+});
