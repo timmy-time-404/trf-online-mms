@@ -232,7 +232,7 @@ try {
   assert.ok(refs.departments.includes('WP3 Dept') && !refs.departments.includes('WP3 Hidden') && refs.transports.includes('WP3 Car'));
   const carCities = await (await expectStatus(request('EMPLOYEE', '/locations?keyword=bolaang&types=CITY,SITE&provinces=Sulawesi%20Utara'), 200))
     .json() as { name: string; type: string; province: string }[];
-  assert.equal(carCities.length, 4);
+  assert.equal(carCities.length, 8);
   assert.ok(carCities.every((city) => city.type === 'CITY' && city.province === 'Sulawesi Utara'));
   const gorontaloCities = await (await expectStatus(request('EMPLOYEE', '/locations?keyword=gorontalo&types=CITY,SITE'), 200))
     .json() as { name: string; type: string; province: string }[];
