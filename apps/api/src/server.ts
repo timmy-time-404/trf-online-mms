@@ -4,7 +4,7 @@ import { createApp } from './app.ts';
 import { loadConfig, assertDeliveryRuntime } from './config.ts';
 import { openDatabase } from './db/connection.ts';
 import { createDiskStorage } from './modules/documents/storage.ts';
-import { DOCUMENT_LINK_TTL_MS, signGrant } from './modules/documents/signing.ts';
+import { DOCUMENT_LINK_TTL_MS, publicDocumentUrl } from './modules/documents/signing.ts';
 import { normalizeIndonesianPhone } from './notifications/render.ts';
 import { fonnteSender, startOutboxWorker } from './notifications/worker.ts';
 
@@ -37,8 +37,9 @@ const stopWorker = workerDb ? startOutboxWorker(workerDb, {
   send: fonnteSender(fonnteToken),
   allowlist: process.env.WA_MODE === 'all' ? 'all'
     : new Set((process.env.WA_ALLOWLIST ?? '').split(',').map(normalizeIndonesianPhone).filter((n): n is string => !!n)),
-  documentLink: (trfId, key, path) => `${origin}/api/public/documents/${signGrant(documentSigningKey, {
-    trfId, key, path, exp: Date.now() + DOCUMENT_LINK_TTL_MS })}`,
+  // origin is checked above whenever a database (and so this worker) exists.
+  documentLink: (trfId, key, path) => publicDocumentUrl(origin!, documentSigningKey, {
+    trfId, key, path, exp: Date.now() + DOCUMENT_LINK_TTL_MS }),
 }) : undefined;
 if (database && !workerDb) console.log('WhatsApp delivery disabled: Fonnte token not configured; outbox stays pending.');
 if (workerDb) console.log(process.env.WA_MODE === 'all' ? 'WhatsApp delivery: all employees (WA_MODE=all).' : 'WhatsApp delivery: allowlist only.');

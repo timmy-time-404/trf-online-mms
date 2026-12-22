@@ -47,6 +47,7 @@ export const createApp = (database?: ReturnType<typeof openDatabase>, origin?: s
         await database`select user_id, token_hash, expires_at, revoked_at from public.app_sessions limit 0`;
         await database`select id, employee_id, status, version, created_by_user_id from public.trfs limit 0`;
         await database`select operation_key,action,employee_id,actor_user_id,after_data from public.employee_management_audit limit 0`;
+        await database`select review_context from public.status_history limit 0`;
         const [review] = await database`select has_function_privilege(current_user,
           'public.require_independent_employee_reviewer(uuid,uuid)','EXECUTE') as allowed`;
         if (review?.allowed !== true) throw new Error('Independent review routine is unavailable.');

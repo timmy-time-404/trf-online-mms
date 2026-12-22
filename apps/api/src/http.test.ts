@@ -3,7 +3,7 @@ import { applicationSqlError } from './http.ts';
 
 describe('database business authorization errors', () => {
   it('returns 403 for an explicit business rejection raised by a database routine', () => {
-    const error = Object.assign(new Error('Pengajuan pribadi harus diproses PIC lain.'), {
+    const error = Object.assign(new Error('PIC akun role belum ditetapkan atau tidak aktif.'), {
       code: '42501', where: 'PL/pgSQL function require_independent_employee_reviewer(uuid,uuid) line 12 at RAISE',
     });
     const response = applicationSqlError(error);
