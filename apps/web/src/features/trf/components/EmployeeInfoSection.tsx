@@ -98,7 +98,7 @@ const EmployeeInfoSection: React.FC<EmployeeInfoSectionProps> = ({
                   <Loader2 className="w-4 h-4 mr-2 animate-spin" /> Memuat data...
                 </span>
               ) : selectedEmployee ? (
-                selectedEmployee.employeeName
+                `${selectedEmployee.employeeName} · ${selectedEmployee.employeeCode}`
               ) : (
                 <span className="flex items-center text-red-600">
                   <AlertTriangle className="w-4 h-4 mr-2" /> 
@@ -119,7 +119,7 @@ const EmployeeInfoSection: React.FC<EmployeeInfoSectionProps> = ({
               <SelectContent>
                 {employees.map(emp => (
                   <SelectItem key={emp.id} value={emp.id}>
-                    {emp.employeeName}
+                    {emp.employeeName} · {emp.employeeCode}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -141,6 +141,7 @@ const EmployeeInfoSection: React.FC<EmployeeInfoSectionProps> = ({
                 <h4 className="font-semibold text-gray-900">
                   {selectedEmployee.employeeName}
                 </h4>
+                <p className="text-sm text-gray-600">Employee ID: {selectedEmployee.employeeCode}</p>
                 <p className="text-sm text-gray-500">
                   {selectedEmployee.jobTitle || 'N/A'}
                 </p>

@@ -735,6 +735,7 @@ const TRFDetailView: React.FC<TRFDetailViewProps> = ({
                 <h3 className="text-lg font-semibold text-gray-900">
                   {trf.employee.employeeName}
                 </h3>
+                <p className="text-sm text-gray-600">Employee ID: {trf.employee.employeeCode}</p>
 
                 <p className="text-gray-500">
                   {trf.employee.jobTitle}

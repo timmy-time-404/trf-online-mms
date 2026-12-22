@@ -7,6 +7,7 @@ import { actionBody, date, optionalText, requireChangedPassword, rpc, text } fro
 import { relatedRoleAccounts, prepareDepartmentTransfer, applyDepartmentTransfer } from './departmentTransfer.ts';
 import { lockAdminAvailability } from '../users/adminGuard.ts';
 import { parseSourceStatus, type ImportRow } from '../../db/employee-import.ts';
+import { writeAdminAudit } from '../../audit.ts';
 
 export const EMPLOYEE_ACTION_ROLES = Object.fromEntries(
   ['master_data', 'list', 'create', 'update', 'set_active', 'reset_password'].map((action) => [action, ['HR', 'SUPER_ADMIN'] as const]),
@@ -18,7 +19,7 @@ const profile = z.object({
     .transform((v) => normalizeIndonesianPhone(v)!), department: text.max(200),
   section: optionalText, jobTitle: text.max(200), joinDate: date, pointOfHire: optionalText,
   // Kept on record only; the first password is the employee ID (owner decision 2026-12-07, replaces Q3b).
-  birthDate: date.optional(),
+  birthDate: date.nullish(),
 });
 const schedule = z.object({rosterCode:z.enum(['4:2','5:2','6:2','8:2','10:2']),siteLocationId:z.uuid(),plannedD1:date});
 export function createEmployeeManagementRoutes(db: Database, origin: string) {
@@ -66,7 +67,7 @@ export function createEmployeeManagementRoutes(db: Database, origin: string) {
         }
         await lockAdminAvailability(tx);
       }
-      let birthDate: string | undefined;
+      let birthDate: string | null | undefined;
       if (action === 'create' || action === 'update') {
         const p = parse(profile, body);
         birthDate = p.birthDate;
@@ -82,6 +83,9 @@ export function createEmployeeManagementRoutes(db: Database, origin: string) {
       if (action === 'create') args.p_employee_code = parse(text.regex(/^\d{7}$/), body.employeeCode);
       else args.p_employee_id = parse(z.uuid(), body.employeeId);
       const transfer=action==='update' ? await prepareDepartmentTransfer(tx,String(args.p_employee_id),String(args.p_department),body.roleDecisions) : null;
+      const previousBirthDate=action==='update' && birthDate!==undefined
+        ? (await tx<{birth_date:string|null}[]>`select birth_date::text from public.employees where id=${String(args.p_employee_id)}`)[0]!.birth_date
+        : null;
       if (action === 'set_active') args.p_is_active = parse(z.boolean(), body.isActive);
       if (action === 'set_active' || action === 'reset_password') args.p_remarks = parse(text.max(1000), body.remarks);
       // The first and every reset password is the employee ID; the user must change it at login (7-day expiry).
@@ -102,8 +106,11 @@ export function createEmployeeManagementRoutes(db: Database, origin: string) {
       if (temporaryPassword && result.idempotent === true)
         throw new HTTPException(409, { message: 'Permintaan sudah diproses. Jalankan reset baru untuk password sementara baru.' });
       const employeeId = action === 'create' ? (result.employee as { id?: string } | undefined)?.id : String(args.p_employee_id ?? '');
-      if (birthDate && employeeId && (action === 'create' || action === 'update'))
+      if (birthDate!==undefined && birthDate!==previousBirthDate && employeeId && (action === 'create' || action === 'update')) {
         await tx`update public.employees set birth_date=${birthDate} where id=${employeeId}`;
+        await writeAdminAudit(tx,actor,'EMPLOYEE',employeeId,action==='create'?'CREATE':'UPDATE',
+          action==='create'?null:{birth_date:previousBirthDate}, {birth_date:birthDate,operationKey:String(args.p_operation_key)});
+      }
       const user = result.user as { username: string } | undefined;
       return { result, ...(temporaryPassword ? { credentials: { username: user?.username ?? result.username,
         temporaryPassword, shownOnce: true, mustChangePassword: true } } : {}) };

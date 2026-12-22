@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { inDays, loginAs, USERS } from './helpers';
 
-test('PM cannot approve an Early Recall for their own Employee identity', async ({ browser }) => {
+test('PM can approve their own Early Recall with an explicit audit marker', async ({ browser }) => {
   const hod = await loginAs(browser, USERS.hod);
   await hod.goto('/early-recall/new');
   await hod.getByPlaceholder('Cari Employee ID, nama, department, atau job title...').fill('TEST-PM');
@@ -10,7 +10,7 @@ test('PM cannot approve an Early Recall for their own Employee identity', async 
   await dates.nth(0).fill(inDays(-45));
   await dates.nth(1).fill(inDays(-32));
   await dates.nth(2).fill(inDays(-39));
-  await hod.getByPlaceholder(/Kebutuhan operasional site/).fill('Browser fixture: independent approval');
+  await hod.getByPlaceholder(/Kebutuhan operasional site/).fill('Browser fixture: owner-approved self-processing');
   await hod.getByRole('button', { name: 'Save Draft', exact: true }).click();
   await hod.waitForURL(/\/early-recall\/[0-9a-f-]{36}$/);
   const url = new URL(hod.url()).pathname;
@@ -37,13 +37,18 @@ test('PM cannot approve an Early Recall for their own Employee identity', async 
   expect(before.status).toBe('PENDING_PM_APPROVAL');
   expect(before.linked_trf).toBeNull();
   await pm.getByRole('button', { name: 'Approve Early Recall', exact: true }).click();
-  const denied = pm.waitForResponse(response => response.url().endsWith('/early-recall-workflow')
+  const approved = pm.waitForResponse(response => response.url().endsWith('/early-recall-workflow')
     && response.request().method() === 'POST' && response.request().postDataJSON().action === 'pm_approve');
   await pm.getByRole('dialog').getByRole('button', { name: 'Approve Early Recall', exact: true }).click();
-  expect((await denied).status()).toBe(403);
-  await expect(pm.getByText(/Pengajuan pribadi harus diproses PIC lain yang berwenang/)).toBeVisible();
-  await expect(pm.getByRole('dialog')).toBeVisible();
-  expect(await read()).toEqual(before);
+  expect((await approved).status()).toBe(200);
+  await expect(pm.getByRole('dialog')).toBeHidden();
+  const after=await read();
+  expect(after.status).toBe('PM_APPROVED');
+  expect(after.linked_trf).not.toBeNull();
+  expect(after.history.some((row:{metadata:{reviewContext?:{selfProcessing:boolean}}})=>row.metadata.reviewContext?.selfProcessing)).toBe(true);
+  await expect(pm.getByText('Diproses pemilik pengajuan melalui akun role.',{exact:true})).toBeVisible();
+  await pm.reload();
+  await expect(pm.getByText('Diproses pemilik pengajuan melalui akun role.',{exact:true})).toBeVisible();
 
   // Withdrawal remains available; it also leaves the fictional fixture safe to rerun.
   const cancelled = await pm.request.post('/api/early-recall-workflow', { headers,
