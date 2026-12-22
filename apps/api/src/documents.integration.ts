@@ -10,7 +10,7 @@ import { USER_ROLES, type UserRole } from '@trf/shared';
 import { openDatabase } from './db/connection.ts';
 import { createApp } from './app.ts';
 import { createDiskStorage } from './modules/documents/storage.ts';
-import { signGrant } from './modules/documents/signing.ts';
+import { publicDocumentUrl, signGrant } from './modules/documents/signing.ts';
 import { deliverDue, fonnteSender, type SendWhatsApp } from './notifications/worker.ts';
 import type { OutgoingMessage } from './notifications/render.ts';
 
@@ -101,7 +101,14 @@ try {
   const currentPath = replaced.gaDocuments.flightTicket!.path;
   const token = signGrant(secret, { trfId: t.id, key: 'flightTicket', path: currentPath, exp: Date.now() + 60_000 });
   await expect(call(null, `/public/documents/${token}`), 200, 'signed link works without session');
-  await expect(call(null, `/public/documents/${token.slice(0, -2)}xx`), 404, 'tampered link');
+  const fileUrl = publicDocumentUrl(origin, secret, { trfId: t.id, key: 'flightTicket', path: currentPath, exp: Date.now() + 60_000 });
+  assert.match(fileUrl, /\/flightTicket\.pdf$/, 'WhatsApp link ends with a real file name');
+  await expect(call(null, fileUrl.slice(fileUrl.indexOf('/public/documents/'))), 200, 'signed link with file name works');
+  // Change the first signature character: the last ones can hold unused base64 bits,
+  // so overwriting them with fixed text could still decode to the same signature.
+  const macStart = token.indexOf('.') + 1;
+  const tampered = token.slice(0, macStart) + (token[macStart] === 'A' ? 'B' : 'A') + token.slice(macStart + 1);
+  await expect(call(null, `/public/documents/${tampered}`), 404, 'tampered link');
   await expect(call(null, `/public/documents/${signGrant(secret, { trfId: t.id, key: 'flightTicket', path: currentPath, exp: Date.now() - 1 })}`), 404, 'expired link');
   await expect(call(null, `/public/documents/${signGrant(secret, { trfId: t.id, key: 'flightTicket', path: uploaded.gaDocuments.flightTicket!.path, exp: Date.now() + 60_000 })}`), 404, 'link to a replaced file is revoked');
 
@@ -115,7 +122,7 @@ try {
   // Outbox delivery: allowlisted owner receives status text plus the document.
   const sent: { target: string; message: OutgoingMessage }[] = [];
   const ok: SendWhatsApp = async (target, message) => { sent.push({ target, message }); };
-  const link = (trfId: string, key: string, path: string) => `${origin}/api/public/documents/${signGrant(secret, { trfId, key, path, exp: Date.now() + 60_000 })}`;
+  const link = (trfId: string, key: string, path: string) => publicDocumentUrl(origin, secret, { trfId, key, path, exp: Date.now() + 60_000 });
   await admin`update public.notification_outbox set status='SKIPPED' where trf_id<>${t.id} and status='PENDING'`;
   let result = await deliverDue(runtime, { send: ok, allowlist: new Set(['6282398454988']), documentLink: link });
   assert.deepEqual(result, { sent: 1, skipped: 0, retried: 0, failed: 0 });
@@ -123,6 +130,9 @@ try {
   assert.equal(sent[0]!.target, '6282398454988');
   assert.match(sent[0]!.message.text, /diproses GA/);
   assert.match(sent[1]!.message.fileUrl ?? '', /\/api\/public\/documents\//);
+  assert.match(sent[1]!.message.fileUrl ?? '', /\/flightTicket\.pdf$/);
+  const documentUrl = new URL(sent[1]!.message.fileUrl!);
+  await expect(call(null, documentUrl.pathname.replace(/^\/api/, '')), 200, 'worker attachment URL downloads the current file');
   const [row] = await admin`select status,sent_at,last_error from public.notification_outbox where trf_id=${t.id}`;
   assert.equal(row?.status, 'SENT'); assert.ok(row?.sent_at);
   assert.match(row?.last_error ?? '', /attachment.*delivery unverified/i);

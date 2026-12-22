@@ -5,7 +5,7 @@ import { renderOutbox } from './render.ts';
 const message = { text: 'Test notification' };
 const send = fonnteSender('test-token');
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('Fonnte delivery acknowledgement', () => {
   it.each([
@@ -18,6 +18,12 @@ describe('Fonnte delivery acknowledgement', () => {
   ])('rejects %s', async (_name, body, status) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status })));
     await expect(send('6281234567890', message)).rejects.toThrow();
+  });
+
+  it('keeps Fonnte\'s reason for a rejected attachment', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"status":false,"reason":"file format not supported"}', { status: 200 })));
+    await expect(send('6281234567890', { text: 'Tiket', fileUrl: 'https://example.test/a.pdf' }))
+      .rejects.toThrow('Fonnte rejected attachment: file format not supported');
   });
 
   it('accepts only an explicit positive acknowledgement', async () => {
@@ -39,6 +45,25 @@ describe('Fonnte delivery acknowledgement', () => {
     }), { status: 200 })));
     await expect(send('6281234567890', { text: 'Ticket', fileUrl: 'https://example.invalid/private-token' }))
       .rejects.toThrow('attachment not supported by current plan');
+  });
+
+  it('omits unknown provider details from rejection errors', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      status: false, reason: 'Rejected for 6281234567890 private-reference', requestid: 'private-reference',
+    }), { status: 200 })));
+    await expect(send('6281234567890', message))
+      .rejects.toThrow(/^Fonnte rejected delivery: reason not provided$/);
+  });
+
+  it('does not log arbitrary text after a queue acknowledgement', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      status: true, detail: 'success! message in queue 6281234567890 private-reference',
+    }), { status: 200 })));
+    await send('6281234567890', { text: 'Ticket', fileUrl: 'https://example.invalid/private-reference' });
+    expect(info).toHaveBeenCalledWith('Fonnte attachment queued', {
+      requestId: null, messageIds: [], detail: 'success! message in queue',
+    });
   });
 
   it('logs a safe queue acknowledgement for an attachment', async () => {

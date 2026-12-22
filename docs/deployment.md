@@ -106,7 +106,7 @@ Reset hanya untuk database disposable atau pengosongan yang disetujui secara ter
 - Satu VPS diterima sebagai single point of failure.
 
 **Urutan pada hari go-live** (di VPS, dari `/opt/trf-dev/foundation`, dengan `FULL="sudo docker compose --env-file deploy/.env -f deploy/compose.yaml -f deploy/compose.auth.yaml -f deploy/compose.domain.yaml"`):
-1. Konfirmasi PIC tiap role, department dan pengganti. Satu akun role untuk satu PIC; petakan Employee pemiliknya melalui User Management. Akun tanpa PIC tidak dapat memproses approval. Pemohon tidak dapat memakai akun role untuk memverifikasi/menyetujui/memproses TRF pribadinya.
+1. Konfirmasi PIC aktif untuk tiap role dan department yang ikut go-live. Petakan satu Employee ke setiap akun role melalui User Management. Akun Employee dipakai untuk mengajukan TRF dan Early Recall. PIC boleh memproses pengajuan sendiri pada tahap yang menjadi kewenangan akun role-nya. Semua tahap tetap berlaku dan riwayat mencatat identitas pelaku serta penanda pemrosesan pengajuan sendiri. Lihat [keputusan pemilik 16 Desember](spec/decisions-2026-12-16.md).
 2. Umumkan maintenance, ambil backup terbaru, verifikasi dump dan dokumen, lalu pastikan rencana rollback kompatibel dengan migrasi. Jangan reset atau menghapus data Employee lama.
 3. Sebelum menyalakan image baru, konfigurasi `WA_MODE=all`, `PHONE_VERIFICATION=required`, token Fonnte yang terisi, penyimpanan dokumen dan signing key. API produksi menolak startup bila worker OTP tidak dapat dibentuk. Rotasi secret yang perlu diganti dengan rencana pemulihan; perubahan signing key memengaruhi link dokumen.
 4. Rilis hanya commit yang CI-nya hijau melalui jalur `dev` → PR rilis `main` → approval environment production. Jalankan migrasi sebelum API baru, schema guard, provisioning runtime dan readiness sesuai release script. Integrasi ke `dev` tidak melakukan deploy VPS.
@@ -380,7 +380,7 @@ Exit code 0 berarti semua pemeriksaan lulus.
 
 ## CI/CD (deploy otomatis)
 
-Rilis normal: merge ke `main` → workflow **Deploy** → approve di environment `production` → `deploy/release.sh` dijalankan di VPS. Manual tetap bisa:
+Rilis normal: merge ke `main` → workflow **Deploy** → approve di environment `production` → arsip diunggah dan diverifikasi dengan SHA-256 → `deploy/release.sh` dijalankan di VPS. Upload memakai timeout 120 detik per percobaan, SSH keepalive, dan maksimal tiga percobaan. Tahap rilis tidak diulang otomatis; jika koneksi putus saat rilis, periksa `RELEASE_TAG` dan log VPS sebelum mengulang job. Forced command memakai lock agar dua deploy/rollback tidak berjalan bersamaan. Manual tetap bisa:
 
 ```sh
 cd /opt/trf-dev/foundation
@@ -390,7 +390,7 @@ sh deploy/release.sh rollback <tag-sebelumnya>
 
 ### Setup sekali (pemilik repo)
 
-1. Di VPS, `~/.ssh/authorized_keys` root berisi kunci `trf-github-deploy` dengan `restrict,command="sh /opt/trf-dev/foundation/deploy/ci-entry.sh"` — kunci ini hanya bisa `release`/`rollback`.
+1. Di VPS, `~/.ssh/authorized_keys` root berisi kunci `trf-github-deploy` dengan `restrict,command="sh /opt/trf-dev/foundation/deploy/ci-entry.sh"` — kunci ini hanya bisa `upload`/`release`/`rollback`. **Sebelum workflow baru dipakai**, pemilik memasang versi `ci-entry.sh` ini di VPS dan memastikan direktori `/opt/trf-dev/backups/incoming` dapat ditulis serta `flock` tersedia. Rilis pertama dengan protokol baru tidak akan bekerja bila forced command lama masih terpasang.
 2. GitHub Secrets repo: `DEPLOY_SSH_KEY` (private key tersebut), `DEPLOY_KNOWN_HOSTS` (host key VPS), `DEPLOY_HOST` (`root@<ip>`).
 3. GitHub Environment `production`: required reviewer = PM, branch `main` saja.
 

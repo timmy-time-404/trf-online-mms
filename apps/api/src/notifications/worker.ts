@@ -10,10 +10,12 @@ const safeRequestId = (value: unknown) => typeof value === 'number' && Number.is
 const safeReason = (value: unknown) => {
   if (typeof value !== 'string') return undefined;
   const reason = value.toLowerCase();
+  const known = ['url invalid', 'url unreachable', 'file format not supported', 'file size must under 4mb',
+    'input invalid', 'insufficient quota', 'target invalid'].find((entry) => reason.includes(entry));
+  if (known) return known;
   if (/file.*(not supported|package|plan)|attachment.*(not supported|package|plan)/.test(reason))
     return 'attachment not supported by current plan';
-  return ['url invalid', 'url unreachable', 'file format not supported', 'file size must under 4mb',
-    'input invalid', 'insufficient quota', 'target invalid'].find((known) => reason.includes(known));
+  return undefined;
 };
 
 /** Fonnte REST API; the token never leaves the server (ADR-0008). */
@@ -42,8 +44,10 @@ export const fonnteSender = (token: string): SendWhatsApp => async (target, mess
   }
   if (message.fileUrl) {
     const messageIds = Array.isArray(reply.id) ? reply.id.map(safeRequestId).filter((id): id is string => !!id).slice(0, 10) : [];
-    const detail = typeof reply.detail === 'string' && /^success! message (in queue|will be sent|pending)/i.test(reply.detail)
-      ? reply.detail.slice(0, 100) : 'accepted; delivery unconfirmed';
+    const detail = typeof reply.detail === 'string'
+      ? /^success! message (in queue|will be sent|pending)/i.exec(reply.detail)?.[0].toLowerCase()
+        ?? 'accepted; delivery unconfirmed'
+      : 'accepted; delivery unconfirmed';
     console.info('Fonnte attachment queued', { requestId: requestId ?? null, messageIds, detail });
   }
 };

@@ -22,3 +22,7 @@ describe('TRF PDF template', () => {
     expect(html).toContain('&lt;img src=x onerror=&quot;alert(1)&quot;&gt;');
   });
 });
+
+it('preserves zero lumpsum in PDF output', () => {
+  expect(buildHTML({ lumpsumAmount: 0 } as TRF)).toContain('IDR 0');
+});

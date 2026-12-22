@@ -119,7 +119,7 @@ const TRFDetailContent: React.FC = () => {
         <ExportTRFButton trf={trf} />
       </div>
       {/* ✅ KOTAK LUMPSUM (TAMBAHAN MAHA RAJA) */}
-      {trf.lumpsumAmount !== undefined && trf.lumpsumAmount > 0 && (
+      {trf.lumpsumAmount !== undefined && (
         <Card className="max-w-4xl border shadow-sm">
           <CardHeader className="bg-green-50 rounded-t-xl border-b border-green-100 pb-4">
             <div className="flex items-center gap-2">
@@ -130,7 +130,7 @@ const TRFDetailContent: React.FC = () => {
 
           <CardContent className="pt-6">
             <div className="text-3xl font-bold text-green-600">
-              Rp {trf.lumpsumAmount.toLocaleString("id-ID")}
+              {trf.lumpsumAmount === 0 ? 'Rp0 (tanpa lumpsum)' : `Rp ${trf.lumpsumAmount.toLocaleString("id-ID")}`}
             </div>
 
             {trf.lumpsumNote && (
