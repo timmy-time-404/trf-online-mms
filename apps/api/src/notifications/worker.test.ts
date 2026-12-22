@@ -47,12 +47,17 @@ describe('Fonnte delivery acknowledgement', () => {
       .rejects.toThrow('attachment not supported by current plan');
   });
 
+  it.each(['token invalid', 'devices must belong to an account', 'JSON format invalid'])('keeps the documented reason %s', async (reason) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ status: false, reason }), { status: 200 })));
+    await expect(send('6281234567890', message)).rejects.toThrow(`Fonnte rejected delivery: ${reason.toLowerCase()}`);
+  });
+
   it('omits unknown provider details from rejection errors', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
       status: false, reason: 'Rejected for 6281234567890 private-reference', requestid: 'private-reference',
     }), { status: 200 })));
     await expect(send('6281234567890', message))
-      .rejects.toThrow(/^Fonnte rejected delivery: reason not provided$/);
+      .rejects.toThrow(/^Fonnte rejected delivery: unrecognized reason$/);
   });
 
   it('does not log arbitrary text after a queue acknowledgement', async () => {

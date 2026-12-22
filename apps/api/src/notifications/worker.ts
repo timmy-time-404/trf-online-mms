@@ -7,11 +7,13 @@ export type SendWhatsApp = (target: string, message: OutgoingMessage) => Promise
 type FonnteReply = { status: unknown; reason?: unknown; detail?: unknown; requestid?: unknown; id?: unknown };
 const safeRequestId = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
   ? String(value) : typeof value === 'string' && /^\d{1,20}$/.test(value) ? value : undefined;
+/** Known Fonnte reasons (docs.fonnte.com/api-send-message); other text is never copied to the log. */
 const safeReason = (value: unknown) => {
   if (typeof value !== 'string') return undefined;
   const reason = value.toLowerCase();
   const known = ['url invalid', 'url unreachable', 'file format not supported', 'file size must under 4mb',
-    'input invalid', 'insufficient quota', 'target invalid'].find((entry) => reason.includes(entry));
+    'input invalid', 'insufficient quota', 'target invalid', 'token invalid', 'devices must belong to an account',
+    'json format invalid'].find((entry) => reason.includes(entry));
   if (known) return known;
   if (/file.*(not supported|package|plan)|attachment.*(not supported|package|plan)/.test(reason))
     return 'attachment not supported by current plan';
@@ -35,11 +37,12 @@ export const fonnteSender = (token: string): SendWhatsApp => async (target, mess
     throw new Error('Fonnte acknowledgement missing or invalid.');
   const reply = body as FonnteReply;
   const providerReason = safeReason(reply.reason) ?? safeReason(reply.detail);
+  const unknownReason = typeof reply.reason === 'string' && reply.reason.trim() ? 'unrecognized reason' : 'reason not provided';
   const requestId = safeRequestId(reply.requestid);
   if (reply.status !== true || providerReason) {
     const kind = message.fileUrl ? 'attachment' : 'delivery';
     throw new Error(reply.status === false || providerReason
-      ? `Fonnte rejected ${kind}: ${providerReason ?? 'reason not provided'}${requestId ? ` (request ${requestId})` : ''}`
+      ? `Fonnte rejected ${kind}: ${providerReason ?? unknownReason}${requestId ? ` (request ${requestId})` : ''}`
       : 'Fonnte acknowledgement missing or invalid.');
   }
   if (message.fileUrl) {
