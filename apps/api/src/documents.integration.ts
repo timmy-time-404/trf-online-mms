@@ -169,6 +169,29 @@ try {
   assert.equal(state?.status, 'FAILED'); assert.equal(state?.last_error, 'Fonnte down');
   checks += 6;
 
+  // A rejected document is retried alone: accepted messages are never sent again.
+  await admin`update public.trfs set ga_documents=ga_documents
+    || jsonb_build_object('hotelVoucher', ga_documents->'flightTicket', 'shipTicket', (ga_documents->'flightTicket') || '{"size":5000000}'::jsonb)
+    where id=${t.id}`;
+  const [partial] = await admin`insert into public.notification_outbox(trf_id,recipient_phone,template_key,payload)
+    values (${t.id},'082398454988','TRF_STATUS_CHANGED',${JSON.stringify({ trfNumber: 'X', employeeName: 'Owner', newStatus: 'GA_PROCESSED', actorName: 'GA' })}::jsonb) returning id`;
+  const parts: string[] = [];
+  let rejectFlight = true;
+  const picky: SendWhatsApp = async (_target, message) => {
+    if (message.documentKey === 'flightTicket' && rejectFlight) throw new Error('Fonnte rejected attachment: url unreachable');
+    if (message.documentKey === 'shipTicket') assert.equal(message.fileUrl, undefined, 'oversized document is not attached');
+    parts.push(message.documentKey ?? 'text');
+  };
+  result = await deliverDue(runtime, { send: picky, allowlist: 'all', documentLink: link });
+  assert.equal(result.retried, 1);
+  assert.deepEqual([...parts].sort(), ['hotelVoucher', 'shipTicket', 'text'], 'other messages go out despite one rejection');
+  rejectFlight = false; parts.length = 0;
+  await admin`update public.notification_outbox set next_attempt_at=now() where id=${partial!.id}`;
+  result = await deliverDue(runtime, { send: picky, allowlist: 'all', documentLink: link });
+  assert.equal(result.sent, 1);
+  assert.deepEqual(parts, ['flightTicket'], 'retry sends only the rejected document');
+  checks += 5;
+
   // A successful HTTP status without Fonnte's positive acknowledgement must keep an OTP retryable.
   const [otpUser] = await admin`select id from public.users where employee_id=${owner}`;
   const otpHash = createHash('sha256').update(`${otpUser!.id}:123456`).digest('hex');

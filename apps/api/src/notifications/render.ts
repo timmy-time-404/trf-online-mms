@@ -4,7 +4,16 @@ import {
 } from '@trf/shared';
 
 /** One WhatsApp message; documents are sent as separate messages, like the legacy app. */
-export interface OutgoingMessage { text: string; fileUrl?: string; fileName?: string }
+export interface OutgoingMessage {
+  text: string;
+  fileUrl?: string;
+  fileName?: string;
+  /** GA document slot; absent for the main text. Identifies the message across retries. */
+  documentKey?: string;
+}
+
+/** Fonnte rejects files of 4 MB and up; uploads may be larger (docs.fonnte.com/api-send-message). */
+export const MAX_WHATSAPP_FILE_BYTES = 4_000_000;
 
 export interface OutboxRow {
   id: string;
@@ -14,6 +23,8 @@ export interface OutboxRow {
   template_key: string;
   payload: Record<string, unknown>;
   attempts: number;
+  /** Messages Fonnte already accepted: `text` or a GA document slot. */
+  delivered_parts: string[];
 }
 
 export { normalizeIndonesianPhone } from '@trf/shared';
@@ -73,7 +84,12 @@ export function renderOutbox(row: OutboxRow, gaDocuments: Json | null,
       for (const [key, doc] of Object.entries(gaDocuments)) {
         if (!doc || typeof doc !== 'object' || !('path' in doc)) continue;
         const label = DOCUMENT_LABELS[key] ?? key;
+        if (num((doc as Json).size) >= MAX_WHATSAPP_FILE_BYTES) {
+          messages.push({ documentKey: key, text: `Halo ${text(p.employeeName) || 'Karyawan'},\n\n*${label}* untuk TRF *${text(p.trfNumber)}* terlalu besar untuk dikirim lewat WhatsApp. Buka detail TRF di aplikasi untuk mengunduhnya.\n\n_Pesan otomatis dari TRF Online MMS._` });
+          continue;
+        }
         messages.push({
+          documentKey: key,
           text: `Halo ${text(p.employeeName) || 'Karyawan'},\n\nBerikut *${label}* untuk TRF *${text(p.trfNumber)}* kamu.\n\n_Pesan otomatis dari TRF Online MMS._`,
           fileUrl: documentLink(row.trf_id, key, text((doc as Json).path)), fileName: text((doc as Json).name) || `${label}.pdf`,
         });

@@ -72,12 +72,13 @@ const backoffMinutes = (attempts: number) => Math.min(60, 2 ** attempts);
 
 /**
  * Claims due rows with a short lease (FOR UPDATE SKIP LOCKED), sends outside the
- * transaction, then records the outcome. Delivery is at-least-once.
+ * transaction, then records the outcome. Accepted messages are recorded one by one, so
+ * a retry sends only the rest. Delivery stays at-least-once if that record itself fails.
  */
 export async function deliverDue(db: Database, options: WorkerOptions) {
   const { send, allowlist, documentLink, batchSize = 10, maxAttempts = 5 } = options;
   const rows = await db.begin(async (tx) => {
-    const due = await tx<OutboxRow[]>`select id,trf_id,early_recall_id,recipient_phone,template_key,payload,attempts
+    const due = await tx<OutboxRow[]>`select id,trf_id,early_recall_id,recipient_phone,template_key,payload,attempts,delivered_parts
       from public.notification_outbox where status='PENDING' and next_attempt_at<=now()
       order by next_attempt_at,id limit ${batchSize} for update skip locked`;
     if (due.length) await tx`update public.notification_outbox
@@ -103,7 +104,21 @@ export async function deliverDue(db: Database, options: WorkerOptions) {
       const [trf] = row.trf_id ? await db<{ ga_documents: Record<string, unknown> | null }[]>`
         select ga_documents from public.trfs where id=${row.trf_id}` : [];
       const messages = renderOutbox(row, trf?.ga_documents ?? null, documentLink);
-      for (const message of messages) await send(target!, message);
+      let failure: unknown;
+      for (const message of messages) {
+        const part = message.documentKey ?? 'text';
+        if (row.delivered_parts.includes(part)) continue;
+        try {
+          await send(target!, message);
+        } catch (error) {
+          // One rejected document must not hold back the others; without the main text, stop.
+          if (!message.documentKey) throw error;
+          failure ??= error;
+          continue;
+        }
+        await db`update public.notification_outbox set delivered_parts=array_append(delivered_parts, ${part}::text) where id=${row.id}`;
+      }
+      if (failure) throw failure;
       // Fonnte accepts attachments into a queue; its send response does not prove delivery.
       const deliveryNote = messages.some((message) => message.fileUrl)
         ? 'Attachment accepted by provider; final delivery unverified.' : null;
