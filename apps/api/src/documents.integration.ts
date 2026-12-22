@@ -104,7 +104,11 @@ try {
   const fileUrl = publicDocumentUrl(origin, secret, { trfId: t.id, key: 'flightTicket', path: currentPath, exp: Date.now() + 60_000 });
   assert.match(fileUrl, /\/flightTicket\.pdf$/, 'WhatsApp link ends with a real file name');
   await expect(call(null, fileUrl.slice(fileUrl.indexOf('/public/documents/'))), 200, 'signed link with file name works');
-  await expect(call(null, `/public/documents/${token.slice(0, -2)}xx`), 404, 'tampered link');
+  // Change the first signature character: the last ones can hold unused base64 bits,
+  // so overwriting them with fixed text could still decode to the same signature.
+  const macStart = token.indexOf('.') + 1;
+  const tampered = token.slice(0, macStart) + (token[macStart] === 'A' ? 'B' : 'A') + token.slice(macStart + 1);
+  await expect(call(null, `/public/documents/${tampered}`), 404, 'tampered link');
   await expect(call(null, `/public/documents/${signGrant(secret, { trfId: t.id, key: 'flightTicket', path: currentPath, exp: Date.now() - 1 })}`), 404, 'expired link');
   await expect(call(null, `/public/documents/${signGrant(secret, { trfId: t.id, key: 'flightTicket', path: uploaded.gaDocuments.flightTicket!.path, exp: Date.now() + 60_000 })}`), 404, 'link to a replaced file is revoked');
 
