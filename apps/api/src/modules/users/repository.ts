@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import type { userInput } from './service.ts';
 
 // Explicit projection shared by every user-management response; never SELECT *.
-export const publicColumns = ['id', 'username', 'email', 'role', 'department', 'employee_id', 'account_employee_id', 'is_active', 'must_change_password', 'created_at'];
+export const publicColumns = ['id', 'username', 'email', 'role', 'department', 'employee_id', 'account_employee_id', 'is_active', 'must_change_password', 'created_at', 'is_demo'];
 // Account ownership survives username changes; employee_id remains the travel identity.
 const employeeMatch = (sql: Connection) => sql`(e.id=u.employee_id or e.user_id=u.id
   or e.id=u.account_employee_id)`;
@@ -43,5 +43,5 @@ export function dto(row: Record<string, unknown>) {
     department: row.department ?? undefined, employeeId: row.employee_id ?? undefined,
     accountEmployeeId: row.account_employee_id ?? undefined,
     is_active: row.is_active, isActive: row.is_active, mustChangePassword: row.must_change_password,
-    createdAt: row.created_at };
+    createdAt: row.created_at, isDemo: row.is_demo };
 }

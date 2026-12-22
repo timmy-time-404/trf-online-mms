@@ -76,15 +76,14 @@ jobs:
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
-          ssh -i ~/.ssh/deploy -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
-            "$DEPLOY_HOST" "release $RELEASE_TAG $RELEASE_CHECKSUM"
+          sh deploy/run-remote.sh "release $RELEASE_TAG $RELEASE_CHECKSUM"
           echo "Released $RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"
       - name: Roll back
         if: ${{ inputs.rollback_to }}
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           TAG: ${{ inputs.rollback_to }}
-        run: ssh -i ~/.ssh/deploy -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "$DEPLOY_HOST" "rollback $TAG"
+        run: sh deploy/run-remote.sh "rollback $TAG"
       - name: Public health check
         # The release already passed its own health check on the VPS. Through Cloudflare a
         # single request can fail for a moment (e.g. a 525 handshake error right after the
