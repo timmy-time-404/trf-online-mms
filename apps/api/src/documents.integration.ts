@@ -122,7 +122,7 @@ try {
   // Outbox delivery: allowlisted owner receives status text plus the document.
   const sent: { target: string; message: OutgoingMessage }[] = [];
   const ok: SendWhatsApp = async (target, message) => { sent.push({ target, message }); };
-  const link = (trfId: string, key: string, path: string) => `${origin}/api/public/documents/${signGrant(secret, { trfId, key, path, exp: Date.now() + 60_000 })}`;
+  const link = (trfId: string, key: string, path: string) => publicDocumentUrl(origin, secret, { trfId, key, path, exp: Date.now() + 60_000 });
   await admin`update public.notification_outbox set status='SKIPPED' where trf_id<>${t.id} and status='PENDING'`;
   let result = await deliverDue(runtime, { send: ok, allowlist: new Set(['6282398454988']), documentLink: link });
   assert.deepEqual(result, { sent: 1, skipped: 0, retried: 0, failed: 0 });
@@ -130,8 +130,12 @@ try {
   assert.equal(sent[0]!.target, '6282398454988');
   assert.match(sent[0]!.message.text, /diproses GA/);
   assert.match(sent[1]!.message.fileUrl ?? '', /\/api\/public\/documents\//);
-  const [row] = await admin`select status,sent_at from public.notification_outbox where trf_id=${t.id}`;
+  assert.match(sent[1]!.message.fileUrl ?? '', /\/flightTicket\.pdf$/);
+  const documentUrl = new URL(sent[1]!.message.fileUrl!);
+  await expect(call(null, documentUrl.pathname.replace(/^\/api/, '')), 200, 'worker attachment URL downloads the current file');
+  const [row] = await admin`select status,sent_at,last_error from public.notification_outbox where trf_id=${t.id}`;
   assert.equal(row?.status, 'SENT'); assert.ok(row?.sent_at);
+  assert.match(row?.last_error ?? '', /attachment.*delivery unverified/i);
   checks += 4;
 
   // Outside the allowlist → SKIPPED, nothing sent.
