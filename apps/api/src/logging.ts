@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Context, MiddlewareHandler } from 'hono';
+import { routePath } from 'hono/route';
 
 type Fields = Record<string, unknown>;
 /** One JSON line per event on stdout; journald keeps it (docs/deployment.md). */
@@ -25,7 +26,8 @@ export const requestLog: MiddlewareHandler = async (c, next) => {
   const status = c.res.status;
   if (c.req.path.startsWith('/health') && status < 400) return;
   const actor = (c as Context<{ Variables: { actor?: { id: string } } }>).get('actor');
-  logLine({ level: status >= 500 ? 'error' : 'info', requestId, method: c.req.method, route: c.req.routePath,
+  // After next(), Hono restores this middleware's route index; use the final matched route.
+  logLine({ level: status >= 500 ? 'error' : 'info', requestId, method: c.req.method, route: routePath(c, -1),
     status, ms: Math.round(performance.now() - started), ...(actor ? { actor: actor.id } : {}),
     ...(c.error ? { error: errorFields(c.error) } : {}) });
 };
