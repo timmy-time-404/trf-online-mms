@@ -60,6 +60,8 @@ export const createUsersService = (db: Database) => ({
     const final = { role: input.role ?? before.role, department: input.department === undefined ? before.department : input.department,
       employee_id: input.employee_id === undefined ? before.employee_id : input.employee_id,
       account_employee_id: input.account_employee_id === undefined ? before.account_employee_id : input.account_employee_id };
+    if (before.is_demo && final.role !== before.role)
+      throw new HTTPException(409, { message: 'Role akun demo tidak dapat diubah. Buat akun role baru untuk PIC yang sebenarnya.' });
     if (before.role === 'EMPLOYEE' && final.role !== 'EMPLOYEE')
       throw new HTTPException(400, { message: 'Perubahan role akun EMPLOYEE harus melalui pengelolaan employee.' });
     if (before.role === 'SUPER_ADMIN' && before.is_active && final.role !== 'SUPER_ADMIN') await assertAdminRemains(tx, id, true);
@@ -89,4 +91,14 @@ export const createUsersService = (db: Database) => ({
     await writeAdminAudit(tx, actor, 'USER', id, enabled ? 'ENABLE' : 'DEACTIVATE', before, user);
     return repo.dto(user);
   }),
+  resetPassword: async (actor: Actor, id: string) => {
+    const temporaryPassword = randomBytes(12).toString('base64url');
+    const passwordHash = await hash(temporaryPassword);
+    return db.begin(async (tx) => {
+      const user = found(await repo.find(tx, id));
+      await tx`select public.reset_role_account_password(${actor.id},${id},${passwordHash})`;
+      await writeAdminAudit(tx, actor, 'USER', id, 'UPDATE', null, { username: user.username, password_reset: true });
+      return { username: user.username, temporaryPassword };
+    });
+  },
 });

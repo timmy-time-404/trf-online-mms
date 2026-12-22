@@ -1,6 +1,7 @@
 #!/bin/sh
 # Forced command for the GitHub Actions deploy key (see docs/deployment.md).
-# Upload is retryable; release and rollback are deliberately called only once.
+# The caller may lose its connection at any moment and call again: an upload can be repeated,
+# and one uploaded archive is released at most once.
 set -eu
 set -f
 set -- ${SSH_ORIGINAL_COMMAND:-}
@@ -13,8 +14,17 @@ esac
 incoming=/opt/trf-dev/backups/incoming
 mkdir -p "$incoming"
 # Keep upload, release and rollback from running concurrently, even across SSH sessions.
+# A repeated release call waits here for the first one and then reports its result.
+[ "$action" = upload ] && lock_seconds=50 || lock_seconds=900
 exec 9>"$incoming/.lock"
-flock -n 9 || { echo 'Another deployment is running.' >&2; exit 1; }
+flock -w "${TRF_LOCK_SECONDS:-$lock_seconds}" 9 || { echo 'Another deployment is running.' >&2; exit 1; }
+
+# Log to a file, not to the SSH connection: a dropped connection must not interrupt a release.
+log="$incoming/last-release.log"
+run_logged() {
+  status=0
+  sh /opt/trf-dev/foundation/deploy/release.sh "$@" > "$log" 2>&1 < /dev/null || status=$?
+}
 
 case "$action" in
   upload|release)
@@ -29,7 +39,8 @@ case "$action" in
       trap 'exit 129' HUP
       trap 'exit 130' INT
       trap 'exit 143' TERM
-      cat > "$archive"
+      # sshd does not notice a vanished client, so a stalled upload would hold the lock forever.
+      timeout "${TRF_UPLOAD_SECONDS:-45}" cat > "$archive" || { echo 'Upload stalled.' >&2; exit 1; }
       actual=$(sha256sum "$archive" | cut -d' ' -f1)
       [ "$actual" = "$checksum" ] || { echo 'Archive checksum mismatch.' >&2; exit 1; }
       if [ -f "$path" ]; then
@@ -42,15 +53,25 @@ case "$action" in
       # The SSH acknowledgement may be lost after a completed release. Never run it twice.
       current=$(grep '^RELEASE_TAG=' /opt/trf-dev/foundation/deploy/.env | cut -d= -f2)
       [ "$current" != "$tag" ] || { echo "Release $tag already active."; exit 0; }
-      [ -f "$path" ] || { echo 'Verified archive not found.' >&2; exit 1; }
+      if [ ! -f "$path" ]; then
+        [ ! -f "$log" ] || cat "$log"
+        echo "No unused archive for $tag: upload it first. If its release failed, see the log above." >&2
+        exit 1
+      fi
       [ "$(sha256sum "$path" | cut -d' ' -f1)" = "$checksum" ] || { echo 'Stored archive checksum mismatch.' >&2; exit 1; }
-      sh /opt/trf-dev/foundation/deploy/release.sh release "$tag" "$path"
-      rm -f "$path"
+      used="$incoming/.release.tar.gz"
+      mv "$path" "$used"
+      run_logged release "$tag" "$used"
+      rm -f "$used"
+      cat "$log"
+      exit "$status"
     fi
     ;;
   rollback)
     [ "$#" -eq 2 ] || { echo 'Expected rollback tag.' >&2; exit 2; }
-    sh /opt/trf-dev/foundation/deploy/release.sh rollback "$tag"
+    run_logged rollback "$tag"
+    cat "$log"
+    exit "$status"
     ;;
   *)
     echo 'Only upload <tag> <checksum>, release <tag> <checksum>, and rollback <tag> are allowed.' >&2
