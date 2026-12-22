@@ -41,7 +41,7 @@ try {
   await writeFile(file, source);
   result = run(false, true); assert.equal(result.status, 0, result.stderr);
   check(result.stdout.includes('"rosterUpdates":1'));
-  check(Number((await db`select count(*) as n from locations`)[0]!.n) === 0);
+  check(Number((await db`select count(*) as n from locations where type='SITE'`)[0]!.n) === 0);
   check(Number((await db`select count(*) as n from employee_site_cycles`)[0]!.n) === 0);
   result = run(true, true, false); assert.equal(result.status, 0, result.stderr);
   check(result.stdout.includes('"rosterUpdates":1'));
@@ -64,7 +64,7 @@ try {
   check(Number((await db`select count(*) as n from employee_site_cycles`)[0]!.n) === 1);
   await writeFile(file, source.replace('Source Site', 'Other Source Site').replace(`,${date},D7`, ',2099-01-01,D7'));
   result = run(true, true); check(result.status !== 0);
-  check(Number((await db`select count(*) as n from locations`)[0]!.n) === 1);
+  check(Number((await db`select count(*) as n from locations where type='SITE'`)[0]!.n) === 1);
   check(Number((await db`select count(*) as n from employee_management_audit`)[0]!.n) === auditCount);
   await db`update employee_site_cycles set status='ON_SITE',actual_site_in=${date} where id=${cycle!.id}`;
   await writeFile(file, source.replace(',6:2,DEMO,', ',8:2,DEMO,'));

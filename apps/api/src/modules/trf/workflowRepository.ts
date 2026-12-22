@@ -43,7 +43,6 @@ export const notifyNextApprovers = async (sql: Connection, row: TrfRow, actor: A
       ${`${employee} · ${row.department?.trim() || '-'}`},${actor.id},${actor.displayName}
     from public.users u
     where u.role=${stage.role} and u.is_active is distinct from false and u.id<>${actor.id}
-      and coalesce(u.account_employee_id,u.employee_id,(select e.id from public.employees e where e.user_id=u.id)) is distinct from ${row.employee_id}
       and (${!stage.sameDepartment} or public.normalize_department(u.department)=public.normalize_department(${row.department}))`;
 };
 

@@ -124,8 +124,8 @@ export interface EmployeeManagementProfileInput {
   section?: string;
   jobTitle: string;
   joinDate: string;
-  /** Optional, kept on record only. The first password is the employee ID. */
-  birthDate?: string;
+  /** Omit to preserve an existing value, null to clear it. The first password is the employee ID. */
+  birthDate?: string | null;
   pointOfHire?: string;
 
 }

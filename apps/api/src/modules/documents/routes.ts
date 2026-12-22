@@ -109,7 +109,8 @@ export function createDocumentRoutes(db: Database, origin: string, storage: File
 /** Session-less, signed and expiring download used for WhatsApp attachments. */
 export function createPublicDocumentRoutes(db: Database, storage: FileStorage, secret: string) {
   const app = new Hono();
-  app.get('/:token', async (c) => {
+  // The optional trailing segment is the file name used by publicDocumentUrl; it is not trusted.
+  app.get('/:token/:file?', async (c) => {
     const grant = verifyGrant(secret, c.req.param('token'));
     if (!grant) return c.json({ message: 'Tautan tidak valid atau kedaluwarsa.' }, 404);
     const row = await repo.findRow(db, grant.trfId);

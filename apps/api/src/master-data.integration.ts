@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { verify } from '@node-rs/argon2';
 import postgres from 'postgres';
@@ -166,6 +167,31 @@ try {
   await expectStatus(request('SUPER_ADMIN','/users/' + managed.user.id,'PUT',{department:' ' }),400);
   const existingEmployeeUser = roleUsers.get('EMPLOYEE')!;
   await expectStatus(request('SUPER_ADMIN','/users/' + existingEmployeeUser,'PUT',{username:randomUUID()}),200);
+  const [primaryBeforeEdit]=await admin`select * from users where id=${existingEmployeeUser}`;
+  const [profileBeforeEdit]=await admin`select * from employees where id=${owner}`;
+  const editedUsername=`edited.employee.${randomUUID()}`;
+  await expectStatus(request('SUPER_ADMIN','/users/'+existingEmployeeUser,'PUT',{
+    username:editedUsername,email:'edited-employee@example.invalid',role:'EMPLOYEE',department:'Survey'}),200);
+  const [primaryAfterEdit]=await admin`select * from users where id=${existingEmployeeUser}`;
+  assert.equal(primaryAfterEdit!.username,editedUsername);assert.equal(primaryAfterEdit!.email,'edited-employee@example.invalid');
+  assert.equal(primaryAfterEdit!.department,'Survey');assert.equal(primaryAfterEdit!.role,'EMPLOYEE');
+  assert.equal(primaryAfterEdit!.password_hash,primaryBeforeEdit!.password_hash);
+  assert.deepEqual((await admin`select * from employees where id=${owner}`)[0],profileBeforeEdit,'Account edits do not silently transfer the Employee profile');
+  const additionalRole=await (await expectStatus(request('SUPER_ADMIN','/users','POST',{
+    username:`${editedUsername}.hod`,email:'edited-employee@example.invalid',role:'HOD',department:'HRMD',account_employee_id:owner}),201)).json() as typeof managed;
+  users.push(additionalRole.user.id);
+  assert.equal(additionalRole.user.accountEmployeeId,owner);assert.equal(additionalRole.temporaryPassword,managedOwner!.employee_code);
+  assert.deepEqual((await admin`select * from users where id=${existingEmployeeUser}`)[0],primaryAfterEdit,'Adding a role preserves the entire primary account');
+  assert.deepEqual((await admin`select * from employees where id=${owner}`)[0],profileBeforeEdit);
+  const [roleAudit]=await admin`select after_data from admin_audit where entity='USER' and entity_id=${additionalRole.user.id} and action='CREATE'`;
+  assert.equal(roleAudit!.after_data.account_employee_id,owner);
+  // A department change ends the account's active sessions; restore the shared fixture and sign it in again.
+  await expectStatus(request('EMPLOYEE','/notifications'),401);
+  await expectStatus(request('SUPER_ADMIN','/users/'+existingEmployeeUser,'PUT',{department:'HRMD'}),200);
+  const renewedToken=randomBytes(32).toString('base64url');
+  await admin`insert into public.app_sessions(user_id,token_hash,expires_at)
+    values (${existingEmployeeUser},${createHash('sha256').update(renewedToken).digest('hex')},now()+interval '30 minutes')`;
+  cookies.set('EMPLOYEE','__Host-trf-session='+renewedToken);
   await expectStatus(request('SUPER_ADMIN','/users/' + existingEmployeeUser,'PUT',{employee_id:colleague}),400);
   await expectStatus(request('SUPER_ADMIN','/users/' + existingEmployeeUser,'PUT',{employee_id:randomUUID()}),400);
   await expectStatus(request('SUPER_ADMIN','/users/' + existingEmployeeUser,'PUT',{role:'GA'}),400);
@@ -204,6 +230,33 @@ try {
   }
   const refs = await (await expectStatus(request('EMPLOYEE', '/reference'), 200)).json() as { departments: string[]; transports: string[] };
   assert.ok(refs.departments.includes('WP3 Dept') && !refs.departments.includes('WP3 Hidden') && refs.transports.includes('WP3 Car'));
+  const carCities = await (await expectStatus(request('EMPLOYEE', '/locations?keyword=bolaang&types=CITY,SITE&provinces=Sulawesi%20Utara'), 200))
+    .json() as { name: string; type: string; province: string }[];
+  assert.equal(carCities.length, 8);
+  assert.ok(carCities.every((city) => city.type === 'CITY' && city.province === 'Sulawesi Utara'));
+  const gorontaloCities = await (await expectStatus(request('EMPLOYEE', '/locations?keyword=gorontalo&types=CITY,SITE'), 200))
+    .json() as { name: string; type: string; province: string }[];
+  for (const name of ['Gorontalo', 'Gorontalo Utara', 'Kota Gorontalo'])
+    assert.ok(gorontaloCities.some((city) => city.name === name && city.type === 'CITY' && city.province === 'Gorontalo'));
+  const flightLocations = await (await expectStatus(request('EMPLOYEE', '/locations?keyword=manado&types=AIRPORT'), 200))
+    .json() as { type: string }[];
+  assert.ok(flightLocations.every((location) => location.type === 'AIRPORT'));
+  for (const [keyword, type, expected] of [
+    ['Tolitoli', 'CITY', 'Tolitoli'],
+    ['Sultan Iskandar Muda', 'AIRPORT', 'Sultan Iskandar Muda (BTJ) - Aceh'],
+    ['Krueng Geukueh', 'TRAIN_STATION', 'Stasiun Krueng Geukueh - Aceh'],
+    ['Ulee Lheue', 'SEAPORT', 'Pelabuhan Ulee Lheue - Aceh'],
+  ] as const) {
+    const found = await (await expectStatus(request('EMPLOYEE',
+      `/locations?keyword=${encodeURIComponent(keyword)}&types=${type}`), 200)).json() as { name: string; type: string }[];
+    assert.ok(found.some((location) => location.name === expected && location.type === type));
+  }
+  const [beforeReimport] = await admin`select count(*) as total from public.locations`;
+  const locationMigration = readFileSync(resolve(process.env.DB_MIGRATIONS_DIR ?? '../../db/migrations',
+    '0035_travel_locations_excel.sql'), 'utf8');
+  await admin.begin(async (tx) => { await tx.unsafe(locationMigration); });
+  const [afterReimport] = await admin`select count(*) as total from public.locations`;
+  assert.equal(Number(afterReimport?.total), Number(beforeReimport?.total), 'Location import must be idempotent');
   for (let i = 0; i < 12; i++) {
     const id = randomUUID(); locations.push(id); await admin`insert into public.locations(id,name,type,is_active) values (${id},${'WP3 City ' + i},'CITY',true)`;
   }

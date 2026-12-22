@@ -10,7 +10,7 @@ import { USER_ROLES, type UserRole } from '@trf/shared';
 import { openDatabase } from './db/connection.ts';
 import { createApp } from './app.ts';
 import { createDiskStorage } from './modules/documents/storage.ts';
-import { signGrant } from './modules/documents/signing.ts';
+import { publicDocumentUrl, signGrant } from './modules/documents/signing.ts';
 import { deliverDue, fonnteSender, type SendWhatsApp } from './notifications/worker.ts';
 import type { OutgoingMessage } from './notifications/render.ts';
 
@@ -101,7 +101,14 @@ try {
   const currentPath = replaced.gaDocuments.flightTicket!.path;
   const token = signGrant(secret, { trfId: t.id, key: 'flightTicket', path: currentPath, exp: Date.now() + 60_000 });
   await expect(call(null, `/public/documents/${token}`), 200, 'signed link works without session');
-  await expect(call(null, `/public/documents/${token.slice(0, -2)}xx`), 404, 'tampered link');
+  const fileUrl = publicDocumentUrl(origin, secret, { trfId: t.id, key: 'flightTicket', path: currentPath, exp: Date.now() + 60_000 });
+  assert.match(fileUrl, /\/flightTicket\.pdf$/, 'WhatsApp link ends with a real file name');
+  await expect(call(null, fileUrl.slice(fileUrl.indexOf('/public/documents/'))), 200, 'signed link with file name works');
+  // Change the first signature character: the last ones can hold unused base64 bits,
+  // so overwriting them with fixed text could still decode to the same signature.
+  const macStart = token.indexOf('.') + 1;
+  const tampered = token.slice(0, macStart) + (token[macStart] === 'A' ? 'B' : 'A') + token.slice(macStart + 1);
+  await expect(call(null, `/public/documents/${tampered}`), 404, 'tampered link');
   await expect(call(null, `/public/documents/${signGrant(secret, { trfId: t.id, key: 'flightTicket', path: currentPath, exp: Date.now() - 1 })}`), 404, 'expired link');
   await expect(call(null, `/public/documents/${signGrant(secret, { trfId: t.id, key: 'flightTicket', path: uploaded.gaDocuments.flightTicket!.path, exp: Date.now() + 60_000 })}`), 404, 'link to a replaced file is revoked');
 

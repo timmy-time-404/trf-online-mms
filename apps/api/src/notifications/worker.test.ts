@@ -19,6 +19,12 @@ describe('Fonnte delivery acknowledgement', () => {
     await expect(send('6281234567890', message)).rejects.toThrow();
   });
 
+  it('keeps Fonnte\'s reason for a rejected attachment', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"status":false,"reason":"file format not supported"}', { status: 200 })));
+    await expect(send('6281234567890', { text: 'Tiket', fileUrl: 'https://example.test/a.pdf' }))
+      .rejects.toThrow('Fonnte rejected attachment: file format not supported');
+  });
+
   it('accepts only an explicit positive acknowledgement', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"status":true}', { status: 200 })));
     await expect(send('6281234567890', message)).resolves.toBeUndefined();

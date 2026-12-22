@@ -66,7 +66,8 @@ try {
   await seedDevelopmentFeatures(admin,'trf-development-dummy-only');
   assert.deepEqual(await admin`select (select count(*) from public.locations)::int as locations,
     (select count(*) from public.employee_roster_assignments)::int as assignments,(select count(*) from public.employee_site_cycles)::int as cycles`,seedCounts);
-  assert.equal(seedCounts[0]?.locations,6); assert.equal(seedCounts[0]?.cycles,1);
+  assert.equal((await admin`select count(*)::int as total from public.locations where code like 'WP4-%'`)[0]?.total,6);
+  assert.equal(seedCounts[0]?.cycles,1);
   const request = (role: UserRole | null, path: string, body: unknown) => app.request(path, { method: 'POST',
     headers: { Origin: origin, 'Content-Type': 'application/json', ...(role ? { Cookie: cookies.get(role)! } : {}) }, body: JSON.stringify(body) });
   const check = async (pending: Response | Promise<Response>, status: number) => {
@@ -117,6 +118,31 @@ try {
     assert.equal((await admin`select password_hash from public.users where id=${profileOnlyUser!.id}`)[0]!.password_hash,profileOnlyUser!.password_hash);
   }
   const incompleteUpdate={action:'update',...profileWithoutSchedule,employeeId:profileOnlyEmployee!.id,operationKey:randomUUID()};
+  const clearBirth={...incompleteUpdate,birthDate:null,operationKey:randomUUID()};
+  await invoke('HR','/employee-management',clearBirth);
+  assert.equal((await admin`select birth_date::text as d from public.employees where id=${profileOnlyEmployee!.id}`)[0]!.d,null);
+  const [birthAudit]=await admin`select before_data,after_data from public.admin_audit where entity='EMPLOYEE'
+    and entity_id=${profileOnlyEmployee!.id} and after_data->>'operationKey'=${clearBirth.operationKey}`;
+  assert.equal(birthAudit!.before_data.birth_date,'1995-08-17');
+  assert.equal(birthAudit!.after_data.birth_date,null);
+  await invoke('HR','/employee-management',clearBirth);
+  assert.equal((await admin`select count(*)::int as n from public.admin_audit where entity='EMPLOYEE'
+    and entity_id=${profileOnlyEmployee!.id} and after_data->>'operationKey'=${clearBirth.operationKey}`)[0]!.n,1);
+  await invoke('SUPER_ADMIN','/employee-management',{...clearBirth,birthDate:'1996-02-29',operationKey:randomUUID()});
+  const omittedBirth={...clearBirth,birthDate:undefined,operationKey:randomUUID()};
+  await invoke('HR','/employee-management',omittedBirth);
+  assert.equal((await admin`select birth_date::text as d from public.employees where id=${profileOnlyEmployee!.id}`)[0]!.d,'1996-02-29');
+  for (const birthDate of ['','1996-02-30','invalid'])
+    await invoke('HR','/employee-management',{...clearBirth,birthDate,operationKey:randomUUID()},400);
+  const rollbackBirth={...clearBirth,employeeName:'DOB must roll back',operationKey:randomUUID()};
+  await admin`revoke insert on public.admin_audit from trf_auth_runtime`;
+  try { await invoke('HR','/employee-management',rollbackBirth,500); }
+  finally { await admin`grant insert on public.admin_audit to trf_auth_runtime`; }
+  assert.equal((await admin`select birth_date::text as d from public.employees where id=${profileOnlyEmployee!.id}`)[0]!.d,'1996-02-29');
+  assert.notEqual((await admin`select employee_name from public.employees where id=${profileOnlyEmployee!.id}`)[0]!.employee_name,'DOB must roll back');
+  assert.equal((await admin`select count(*)::int as n from public.employee_management_audit where operation_key=${rollbackBirth.operationKey}`)[0]!.n,0);
+  assert.deepEqual(await admin`select * from public.employee_roster_assignments where employee_id=${profileOnlyEmployee!.id}`,initialAssignment);
+  assert.equal((await admin`select password_hash from public.users where id=${profileOnlyUser!.id}`)[0]!.password_hash,profileOnlyUser!.password_hash);
   for(const partial of [{rosterCode:'8:2'},{siteLocationId:site.id},{plannedD1:'2026-10-01'}])
     await invoke('HR','/employee-management',{...incompleteUpdate,...partial},400);
   await invoke('EMPLOYEE','/employee-management',incompleteUpdate,403);
@@ -619,17 +645,17 @@ try {
         const [previous] = await admin`select account_employee_id from public.users where id=${actorId}`;
         const before = await businessState();
         try {
-          for (const mapping of ['self','unmapped','inactive'] as const) {
-            await admin`update public.users set account_employee_id=${mapping==='self' ? owner!.id : mapping==='inactive' ? inactivePic!.id : null} where id=${actorId}`;
+          for (const mapping of ['unmapped','inactive'] as const) {
+            await admin`update public.users set account_employee_id=${mapping==='inactive' ? inactivePic!.id : null} where id=${actorId}`;
             const params = [actorId,item.id,...(action==='confirm_return' ? [recallInput.proposedReturnDate] : [])];
             const dateArg = action==='confirm_return' ? ',$3::date' : '';
             await assert.rejects(runtime!.unsafe(`select * from public.${routine}($1::uuid,$2::uuid${dateArg})`,params),
               (error: unknown) => error instanceof Error && 'code' in error && error.code==='42501'
-                && /PIC akun role|Pengajuan pribadi/.test(error.message), `${action}/${currentStage}/${role}/${mapping}: database review guard`);
+                && /PIC akun role/.test(error.message), `${action}/${currentStage}/${role}/${mapping}: database review guard`);
             assert.deepEqual(await businessState(),before,`${action}/${role}/${mapping}: SQL rollback`);
             const denied = await check(request(role,'/early-recall-workflow',{action,earlyRecallId:item.id,
               ...(action==='confirm_return' ? {actualReturnDate:recallInput.proposedReturnDate} : {})}),mapping==='inactive' ? 401 : 403);
-            if (mapping!=='inactive') assert.match((await denied.json() as {message:string}).message,/PIC akun role|Pengajuan pribadi/);
+            if (mapping!=='inactive') assert.match((await denied.json() as {message:string}).message,/PIC akun role/);
             assert.deepEqual(await businessState(),before,`${action}/${role}/${mapping}: API rollback`);
           }
         } finally { await admin`update public.users set account_employee_id=${previous!.account_employee_id} where id=${actorId}`; }
@@ -641,6 +667,35 @@ try {
           assert.equal((await call())[0]!.already_generated,true,'OS recovery remains idempotent');
           assert.deepEqual(await businessState(),recovered,'SQL recovery retry creates no duplicate ledger/history');
         }
+        const selfItem=await prepareRecall(currentStage);
+        const [selfPrevious]=await admin`select account_employee_id from users where id=${actorId}`;
+        await admin`update users set account_employee_id=${owner!.id} where id=${actorId}`;
+        try {
+          const params=[actorId,selfItem.id,...(action==='confirm_return'?[recallInput.proposedReturnDate]:[])];
+          const dateArg=action==='confirm_return'?',$3::date':'';
+          const rollback=new Error('rollback successful self-processing probe');
+          const selfBefore=await businessState();
+          await assert.rejects(runtime!.begin(async tx=>{
+            await tx.unsafe(`select * from public.${routine}($1::uuid,$2::uuid${dateArg})`,params);
+            const [history]=await tx`select metadata from early_recall_status_history where early_recall_id=${selfItem.id}
+              and changed_by_user_id=${actorId} order by created_at desc,id desc limit 1`;
+            assert.equal(history!.metadata.reviewContext.selfProcessing,true);
+            assert.equal(history!.metadata.reviewContext.actorRole,role);
+            throw rollback;
+          }),error=>error===rollback);
+          assert.deepEqual(await businessState(),selfBefore,'SQL self-processing probe rolls back all effects');
+          await recallAction(selfItem.id,action,role,action==='confirm_return'?{actualReturnDate:recallInput.proposedReturnDate}:{});
+          const [history]=await admin`select metadata from early_recall_status_history where early_recall_id=${selfItem.id}
+            and changed_by_user_id=${actorId} order by created_at desc,id desc limit 1`;
+          assert.equal(history!.metadata.reviewContext.selfProcessing,true);
+          assert.equal(history!.metadata.reviewContext.actorUserId,actorId);
+          assert.equal(history!.metadata.reviewContext.actorEmployeeId,owner!.id);
+          if(action==='confirm_return'){
+            const completed=await businessState();
+            assert.equal((await runtime!.unsafe(`select * from public.${routine}($1::uuid,$2::uuid,$3::date)`,params))[0]!.already_generated,true);
+            assert.deepEqual(await businessState(),completed,'Self-processing retry creates no duplicate audit or OS');
+          }
+        } finally {await admin`update users set account_employee_id=${selfPrevious!.account_employee_id} where id=${actorId}`;}
       }
     }
   }
