@@ -568,7 +568,7 @@ React.FC = () => {
         joinDate:
           formDialog.form.joinDate,
         birthDate:
-          formDialog.form.birthDate || undefined,
+          formDialog.form.birthDate || null,
         pointOfHire:
           formDialog.form
             .pointOfHire.trim(),

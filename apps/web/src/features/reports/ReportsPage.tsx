@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label';
 
 type Stage = 'DRAFT' | 'ADMIN_DEPT' | 'HOD' | 'HR' | 'PM' | 'GA' | 'REVISION';
 interface LeadTimeItem {
-  id: string; trfNumber: string; employeeName: string; department: string; status: string; createdAt: string;
+  id: string; trfNumber: string; employeeName: string; employeeCode: string; department: string; status: string; createdAt: string;
   outcome: 'DONE' | 'OPEN' | 'REJECTED' | 'CANCELLED'; stages: Record<Stage, number>;
   totalDays: number; closedAt: string | null; overTarget: boolean;
 }
@@ -68,8 +68,8 @@ const ReportsPage: React.FC = () => {
     if (!items?.length || error) return;
     try {
       const { default: writeXlsxFile } = await import('write-excel-file/browser');
-      const header = ['No. TRF', 'Karyawan', 'Department', 'Dibuat', 'Status', ...STAGES.map((s) => s.label), 'Total (hari kerja)', `Lewat target ${LEAD_TIME_TARGET_DAYS} hari`];
-      const rows = items.map((item) => [item.trfNumber, item.employeeName, item.department, formatDate(item.createdAt),
+      const header = ['No. TRF', 'Karyawan', 'Employee ID', 'Department', 'Dibuat', 'Status', ...STAGES.map((s) => s.label), 'Total (hari kerja)', `Lewat target ${LEAD_TIME_TARGET_DAYS} hari`];
+      const rows = items.map((item) => [item.trfNumber, item.employeeName, item.employeeCode, item.department, formatDate(item.createdAt),
         OUTCOME_LABEL[item.outcome], ...STAGES.map((s) => item.stages[s.key]), item.totalDays, item.overTarget ? 'Ya' : 'Tidak']);
       await writeXlsxFile([header, ...rows], { sheet: 'Lead time', stickyRowsCount: 1 }).toFile(`Lead_Time_TRF_${from}_${to}.xlsx`);
     } catch { toast.error('Ekspor Excel gagal. Silakan coba kembali.'); }
@@ -147,7 +147,7 @@ const ReportsPage: React.FC = () => {
                 {items.map((item) => (
                   <tr key={item.id} className="border-t">
                     <td className="px-3 py-2"><Link className="text-blue-600 hover:underline" to={`/trf/${item.id}`}>{item.trfNumber}</Link></td>
-                    <td className="px-3 py-2">{item.employeeName}<div className="text-xs text-gray-500">{item.department}</div></td>
+                    <td className="px-3 py-2">{item.employeeName}<div className="text-xs text-gray-600">{item.employeeCode} · {item.department}</div></td>
                     <td className="px-3 py-2 whitespace-nowrap">{formatDate(item.createdAt)}</td>
                     <td className="px-3 py-2">{OUTCOME_LABEL[item.outcome]}</td>
                     {STAGES.map((s) => <td key={s.key} className="px-3 py-2 text-right tabular-nums">{formatDays(item.stages[s.key])}</td>)}

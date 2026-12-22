@@ -101,9 +101,9 @@ const TRFListTable: React.FC<TRFListTableProps> = ({
                         {trf.employee?.employeeName.charAt(0)}
                       </span>
                     </div>
-                    <div>
-                      <p className="font-medium text-gray-900">{trf.employee?.employeeName}</p>
-                      <p className="text-xs text-gray-500">{trf.employee?.department}</p>
+                    <div className="min-w-0">
+                      <p className="break-words font-medium text-gray-900">{trf.employee?.employeeName}</p>
+                      <p className="text-xs text-gray-600">{trf.employee?.employeeCode} · {trf.employee?.department}</p>
                     </div>
                   </div>
                 </TableCell>

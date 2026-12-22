@@ -42,7 +42,7 @@ jobs:
     needs: [check, containers]
     if: ${{ always() && ((needs.check.result == 'success' && needs.containers.result == 'success') || inputs.rollback_to) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     environment:
       name: production
       url: https://meong-mms.org
@@ -56,20 +56,35 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Prepare release archive
+        if: ${{ !inputs.rollback_to }}
+        run: |
+          tag="v-${GITHUB_SHA::12}"
+          git archive --format=tar.gz -o "$RUNNER_TEMP/release.tar.gz" HEAD
+          checksum="$(sha256sum "$RUNNER_TEMP/release.tar.gz" | cut -d' ' -f1)"
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "RELEASE_CHECKSUM=$checksum" >> "$GITHUB_ENV"
+      - name: Upload release archive
+        if: ${{ !inputs.rollback_to }}
+        timeout-minutes: 7
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          sh deploy/upload-release.sh "$RUNNER_TEMP/release.tar.gz" "$RELEASE_TAG" "$RELEASE_CHECKSUM"
       - name: Release
         if: ${{ !inputs.rollback_to }}
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
-          tag="v-$(date -u +%Y%m%d%H%M)-${GITHUB_SHA::7}"
-          git archive --format=tar.gz HEAD | ssh -i ~/.ssh/deploy "$DEPLOY_HOST" "release $tag"
-          echo "Released $tag" >> "$GITHUB_STEP_SUMMARY"
+          ssh -i ~/.ssh/deploy -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+            "$DEPLOY_HOST" "release $RELEASE_TAG $RELEASE_CHECKSUM"
+          echo "Released $RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"
       - name: Roll back
         if: ${{ inputs.rollback_to }}
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           TAG: ${{ inputs.rollback_to }}
-        run: ssh -i ~/.ssh/deploy "$DEPLOY_HOST" "rollback $TAG"
+        run: ssh -i ~/.ssh/deploy -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "$DEPLOY_HOST" "rollback $TAG"
       - name: Public health check
         # The release already passed its own health check on the VPS. Through Cloudflare a
         # single request can fail for a moment (e.g. a 525 handshake error right after the

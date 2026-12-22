@@ -18,6 +18,16 @@ export function signGrant(secret: string, grant: DocumentGrant) {
   return `${payload}.${mac}`;
 }
 
+/**
+ * Public URL for a grant. Fonnte wants a URL that points at the file itself; the bare
+ * token ends in ".<signature>", which looks like an unknown file extension, so the
+ * URL ends with a real file name instead (the route ignores that segment).
+ */
+export function publicDocumentUrl(origin: string, secret: string, grant: DocumentGrant) {
+  const ext = /\.(pdf|png|jpe?g)$/i.exec(grant.path)?.[1]?.toLowerCase() ?? 'pdf';
+  return `${origin}/api/public/documents/${signGrant(secret, grant)}/${grant.key}.${ext}`;
+}
+
 export function verifyGrant(secret: string, token: string, now = Date.now()): DocumentGrant | null {
   const [payload, mac] = token.split('.');
   if (!payload || !mac) return null;

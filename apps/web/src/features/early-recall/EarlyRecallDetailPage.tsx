@@ -1635,6 +1635,9 @@ const EarlyRecallDetailPage: React.FC =
                               </p>
                             </div>
 
+                            {item.metadata?.reviewContext?.selfProcessing && (
+                              <p className="mt-2 text-xs font-medium text-amber-800">Diproses pemilik pengajuan melalui akun role.</p>
+                            )}
                             {remarksValue && (
                               <p className="mt-3 whitespace-pre-wrap text-sm text-gray-700">
                                 {

@@ -168,6 +168,7 @@ const VerifyPage: React.FC = () => {
                         <div>
                           <p className="text-xs text-gray-500">Requestor</p>
                           <p className="text-sm font-medium text-gray-900">{trf.employee?.employeeName}</p>
+                          <p className="text-xs text-gray-600">Employee ID: {trf.employee?.employeeCode ?? '-'}</p>
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
