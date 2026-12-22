@@ -20,7 +20,14 @@ export const fonnteSender = (token: string): SendWhatsApp => async (target, mess
   if (!body || typeof body !== 'object' || Array.isArray(body) || !('status' in body))
     throw new Error('Fonnte acknowledgement missing or invalid.');
   if (body.status !== true) throw new Error(body.status === false
-    ? 'Fonnte rejected delivery.' : 'Fonnte acknowledgement missing or invalid.');
+    ? `Fonnte rejected ${message.fileUrl ? 'attachment' : 'delivery'}: ${fonnteReason(body)}`
+    : 'Fonnte acknowledgement missing or invalid.');
+};
+
+/** Fonnte's own short reason (e.g. "url unreachable"), cleaned so nothing else reaches the log. */
+const fonnteReason = (body: object) => {
+  const reason = 'reason' in body && typeof body.reason === 'string' ? body.reason : '';
+  return reason.replace(/[^\w .,:'()-]/g, '').trim().slice(0, 120) || 'reason not provided';
 };
 
 export interface WorkerOptions {
