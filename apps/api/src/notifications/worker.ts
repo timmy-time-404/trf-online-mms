@@ -4,6 +4,22 @@ import { normalizeIndonesianPhone, renderOutbox, type OutboxRow, type OutgoingMe
 
 export type SendWhatsApp = (target: string, message: OutgoingMessage) => Promise<void>;
 
+type FonnteReply = { status: unknown; reason?: unknown; detail?: unknown; requestid?: unknown; id?: unknown };
+const safeRequestId = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+  ? String(value) : typeof value === 'string' && /^\d{1,20}$/.test(value) ? value : undefined;
+/** Known Fonnte reasons (docs.fonnte.com/api-send-message); other text is never copied to the log. */
+const safeReason = (value: unknown) => {
+  if (typeof value !== 'string') return undefined;
+  const reason = value.toLowerCase();
+  const known = ['url invalid', 'url unreachable', 'file format not supported', 'file size must under 4mb',
+    'input invalid', 'insufficient quota', 'target invalid', 'token invalid', 'devices must belong to an account',
+    'json format invalid'].find((entry) => reason.includes(entry));
+  if (known) return known;
+  if (/file.*(not supported|package|plan)|attachment.*(not supported|package|plan)/.test(reason))
+    return 'attachment not supported by current plan';
+  return undefined;
+};
+
 /** Fonnte REST API; the token never leaves the server (ADR-0008). */
 export const fonnteSender = (token: string): SendWhatsApp => async (target, message) => {
   const form = new FormData();
@@ -19,8 +35,24 @@ export const fonnteSender = (token: string): SendWhatsApp => async (target, mess
   const body: unknown = await response.json().catch(() => null);
   if (!body || typeof body !== 'object' || Array.isArray(body) || !('status' in body))
     throw new Error('Fonnte acknowledgement missing or invalid.');
-  if (body.status !== true) throw new Error(body.status === false
-    ? 'Fonnte rejected delivery.' : 'Fonnte acknowledgement missing or invalid.');
+  const reply = body as FonnteReply;
+  const providerReason = safeReason(reply.reason) ?? safeReason(reply.detail);
+  const unknownReason = typeof reply.reason === 'string' && reply.reason.trim() ? 'unrecognized reason' : 'reason not provided';
+  const requestId = safeRequestId(reply.requestid);
+  if (reply.status !== true || providerReason) {
+    const kind = message.fileUrl ? 'attachment' : 'delivery';
+    throw new Error(reply.status === false || providerReason
+      ? `Fonnte rejected ${kind}: ${providerReason ?? unknownReason}${requestId ? ` (request ${requestId})` : ''}`
+      : 'Fonnte acknowledgement missing or invalid.');
+  }
+  if (message.fileUrl) {
+    const messageIds = Array.isArray(reply.id) ? reply.id.map(safeRequestId).filter((id): id is string => !!id).slice(0, 10) : [];
+    const detail = typeof reply.detail === 'string'
+      ? /^success! message (in queue|will be sent|pending)/i.exec(reply.detail)?.[0].toLowerCase()
+        ?? 'accepted; delivery unconfirmed'
+      : 'accepted; delivery unconfirmed';
+    console.info('Fonnte attachment queued', { requestId: requestId ?? null, messageIds, detail });
+  }
 };
 
 export interface WorkerOptions {
@@ -40,12 +72,13 @@ const backoffMinutes = (attempts: number) => Math.min(60, 2 ** attempts);
 
 /**
  * Claims due rows with a short lease (FOR UPDATE SKIP LOCKED), sends outside the
- * transaction, then records the outcome. Delivery is at-least-once.
+ * transaction, then records the outcome. Accepted messages are recorded one by one, so
+ * a retry sends only the rest. Delivery stays at-least-once if that record itself fails.
  */
 export async function deliverDue(db: Database, options: WorkerOptions) {
   const { send, allowlist, documentLink, batchSize = 10, maxAttempts = 5 } = options;
   const rows = await db.begin(async (tx) => {
-    const due = await tx<OutboxRow[]>`select id,trf_id,early_recall_id,recipient_phone,template_key,payload,attempts
+    const due = await tx<OutboxRow[]>`select id,trf_id,early_recall_id,recipient_phone,template_key,payload,attempts,delivered_parts
       from public.notification_outbox where status='PENDING' and next_attempt_at<=now()
       order by next_attempt_at,id limit ${batchSize} for update skip locked`;
     if (due.length) await tx`update public.notification_outbox
@@ -70,8 +103,26 @@ export async function deliverDue(db: Database, options: WorkerOptions) {
       }
       const [trf] = row.trf_id ? await db<{ ga_documents: Record<string, unknown> | null }[]>`
         select ga_documents from public.trfs where id=${row.trf_id}` : [];
-      for (const message of renderOutbox(row, trf?.ga_documents ?? null, documentLink)) await send(target!, message);
-      await db`update public.notification_outbox set status='SENT', sent_at=now(), attempts=attempts+1, last_error=null
+      const messages = renderOutbox(row, trf?.ga_documents ?? null, documentLink);
+      let failure: unknown;
+      for (const message of messages) {
+        const part = message.documentKey ?? 'text';
+        if (row.delivered_parts.includes(part)) continue;
+        try {
+          await send(target!, message);
+        } catch (error) {
+          // One rejected document must not hold back the others; without the main text, stop.
+          if (!message.documentKey) throw error;
+          failure ??= error;
+          continue;
+        }
+        await db`update public.notification_outbox set delivered_parts=array_append(delivered_parts, ${part}::text) where id=${row.id}`;
+      }
+      if (failure) throw failure;
+      // Fonnte accepts attachments into a queue; its send response does not prove delivery.
+      const deliveryNote = messages.some((message) => message.fileUrl)
+        ? 'Attachment accepted by provider; final delivery unverified.' : null;
+      await db`update public.notification_outbox set status='SENT', sent_at=now(), attempts=attempts+1, last_error=${deliveryNote}
         where id=${row.id}`;
       summary.sent++;
     } catch (error) {

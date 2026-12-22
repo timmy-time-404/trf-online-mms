@@ -22,6 +22,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Verify release readiness and rollback decisions without deployment
         run: sh deploy/release.test.sh
+      - name: Verify deploy upload retry and forced command without VPS
+        run: node --test deploy/upload-release.test.mjs
       - name: Create temporary database secret
         # Root-owned like on the VPS: db-tools runs as root without CAP_DAC_OVERRIDE.
         run: sudo sh deploy/init-secrets.sh

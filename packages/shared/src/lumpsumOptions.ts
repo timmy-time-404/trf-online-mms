@@ -1,4 +1,5 @@
 export const HR_LUMPSUM_OPTIONS = [
+  { value: 0, label: 'Rp0 (tanpa lumpsum)' },
   { value: 75_000, label: 'Rp75.000' },
   { value: 150_000, label: 'Rp150.000' },
   { value: 200_000, label: 'Rp200.000' },

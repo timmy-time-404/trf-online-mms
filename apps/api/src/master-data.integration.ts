@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { verify } from '@node-rs/argon2';
 import postgres from 'postgres';
@@ -166,6 +167,31 @@ try {
   await expectStatus(request('SUPER_ADMIN','/users/' + managed.user.id,'PUT',{department:' ' }),400);
   const existingEmployeeUser = roleUsers.get('EMPLOYEE')!;
   await expectStatus(request('SUPER_ADMIN','/users/' + existingEmployeeUser,'PUT',{username:randomUUID()}),200);
+  const [primaryBeforeEdit]=await admin`select * from users where id=${existingEmployeeUser}`;
+  const [profileBeforeEdit]=await admin`select * from employees where id=${owner}`;
+  const editedUsername=`edited.employee.${randomUUID()}`;
+  await expectStatus(request('SUPER_ADMIN','/users/'+existingEmployeeUser,'PUT',{
+    username:editedUsername,email:'edited-employee@example.invalid',role:'EMPLOYEE',department:'Survey'}),200);
+  const [primaryAfterEdit]=await admin`select * from users where id=${existingEmployeeUser}`;
+  assert.equal(primaryAfterEdit!.username,editedUsername);assert.equal(primaryAfterEdit!.email,'edited-employee@example.invalid');
+  assert.equal(primaryAfterEdit!.department,'Survey');assert.equal(primaryAfterEdit!.role,'EMPLOYEE');
+  assert.equal(primaryAfterEdit!.password_hash,primaryBeforeEdit!.password_hash);
+  assert.deepEqual((await admin`select * from employees where id=${owner}`)[0],profileBeforeEdit,'Account edits do not silently transfer the Employee profile');
+  const additionalRole=await (await expectStatus(request('SUPER_ADMIN','/users','POST',{
+    username:`${editedUsername}.hod`,email:'edited-employee@example.invalid',role:'HOD',department:'HRMD',account_employee_id:owner}),201)).json() as typeof managed;
+  users.push(additionalRole.user.id);
+  assert.equal(additionalRole.user.accountEmployeeId,owner);assert.equal(additionalRole.temporaryPassword,managedOwner!.employee_code);
+  assert.deepEqual((await admin`select * from users where id=${existingEmployeeUser}`)[0],primaryAfterEdit,'Adding a role preserves the entire primary account');
+  assert.deepEqual((await admin`select * from employees where id=${owner}`)[0],profileBeforeEdit);
+  const [roleAudit]=await admin`select after_data from admin_audit where entity='USER' and entity_id=${additionalRole.user.id} and action='CREATE'`;
+  assert.equal(roleAudit!.after_data.account_employee_id,owner);
+  // A department change ends the account's active sessions; restore the shared fixture and sign it in again.
+  await expectStatus(request('EMPLOYEE','/notifications'),401);
+  await expectStatus(request('SUPER_ADMIN','/users/'+existingEmployeeUser,'PUT',{department:'HRMD'}),200);
+  const renewedToken=randomBytes(32).toString('base64url');
+  await admin`insert into public.app_sessions(user_id,token_hash,expires_at)
+    values (${existingEmployeeUser},${createHash('sha256').update(renewedToken).digest('hex')},now()+interval '30 minutes')`;
+  cookies.set('EMPLOYEE','__Host-trf-session='+renewedToken);
   await expectStatus(request('SUPER_ADMIN','/users/' + existingEmployeeUser,'PUT',{employee_id:colleague}),400);
   await expectStatus(request('SUPER_ADMIN','/users/' + existingEmployeeUser,'PUT',{employee_id:randomUUID()}),400);
   await expectStatus(request('SUPER_ADMIN','/users/' + existingEmployeeUser,'PUT',{role:'GA'}),400);
@@ -204,6 +230,33 @@ try {
   }
   const refs = await (await expectStatus(request('EMPLOYEE', '/reference'), 200)).json() as { departments: string[]; transports: string[] };
   assert.ok(refs.departments.includes('WP3 Dept') && !refs.departments.includes('WP3 Hidden') && refs.transports.includes('WP3 Car'));
+  const carCities = await (await expectStatus(request('EMPLOYEE', '/locations?keyword=bolaang&types=CITY,SITE&provinces=Sulawesi%20Utara'), 200))
+    .json() as { name: string; type: string; province: string }[];
+  assert.equal(carCities.length, 8);
+  assert.ok(carCities.every((city) => city.type === 'CITY' && city.province === 'Sulawesi Utara'));
+  const gorontaloCities = await (await expectStatus(request('EMPLOYEE', '/locations?keyword=gorontalo&types=CITY,SITE'), 200))
+    .json() as { name: string; type: string; province: string }[];
+  for (const name of ['Gorontalo', 'Gorontalo Utara', 'Kota Gorontalo'])
+    assert.ok(gorontaloCities.some((city) => city.name === name && city.type === 'CITY' && city.province === 'Gorontalo'));
+  const flightLocations = await (await expectStatus(request('EMPLOYEE', '/locations?keyword=manado&types=AIRPORT'), 200))
+    .json() as { type: string }[];
+  assert.ok(flightLocations.every((location) => location.type === 'AIRPORT'));
+  for (const [keyword, type, expected] of [
+    ['Tolitoli', 'CITY', 'Tolitoli'],
+    ['Sultan Iskandar Muda', 'AIRPORT', 'Sultan Iskandar Muda (BTJ) - Aceh'],
+    ['Krueng Geukueh', 'TRAIN_STATION', 'Stasiun Krueng Geukueh - Aceh'],
+    ['Ulee Lheue', 'SEAPORT', 'Pelabuhan Ulee Lheue - Aceh'],
+  ] as const) {
+    const found = await (await expectStatus(request('EMPLOYEE',
+      `/locations?keyword=${encodeURIComponent(keyword)}&types=${type}`), 200)).json() as { name: string; type: string }[];
+    assert.ok(found.some((location) => location.name === expected && location.type === type));
+  }
+  const [beforeReimport] = await admin`select count(*) as total from public.locations`;
+  const locationMigration = readFileSync(resolve(process.env.DB_MIGRATIONS_DIR ?? '../../db/migrations',
+    '0035_travel_locations_excel.sql'), 'utf8');
+  await admin.begin(async (tx) => { await tx.unsafe(locationMigration); });
+  const [afterReimport] = await admin`select count(*) as total from public.locations`;
+  assert.equal(Number(afterReimport?.total), Number(beforeReimport?.total), 'Location import must be idempotent');
   for (let i = 0; i < 12; i++) {
     const id = randomUUID(); locations.push(id); await admin`insert into public.locations(id,name,type,is_active) values (${id},${'WP3 City ' + i},'CITY',true)`;
   }
@@ -272,6 +325,101 @@ try {
   await admin`update public.employees set is_active=true where id=${other}`;
   await admin`update public.employee_site_cycles set actual_site_out=${today}::date,status='ON_LEAVE' where employee_id=${other}`;
   assert.equal((await (await expectStatus(request('HR','/dashboard/stats'),200)).json() as {onSiteActive:number}).onSiteActive,2);
+  // SUPER_ADMIN settings (0037): validity of temporary passwords, demo accounts, WhatsApp resend, role password reset.
+  const settingsAdmin = roleUsers.get('SUPER_ADMIN')!;
+  await expectStatus(request(null, '/settings'), 401);
+  for (const role of USER_ROLES) {
+    await expectStatus(request(role, '/settings'), role === 'SUPER_ADMIN' ? 200 : 403);
+    if (role === 'SUPER_ADMIN') continue;
+    await expectStatus(request(role, '/settings', 'PUT', { temporaryPasswordDays: 30 }), 403);
+    await expectStatus(request(role, '/settings/demo-accounts', 'DELETE'), 403);
+    await expectStatus(request(role, `/users/${managed.user.id}/reset-password`, 'POST'), 403);
+  }
+  for (const temporaryPasswordDays of [0, 31, 1.5, '7'])
+    await expectStatus(request('SUPER_ADMIN', '/settings', 'PUT', { temporaryPasswordDays }), 400);
+  const recoverable = await (await expectStatus(request('SUPER_ADMIN', '/users', 'POST', { ...body, username: randomUUID() }), 201)).json() as typeof managed;
+  users.push(recoverable.user.id);
+  const signIn = (username: string, password: string) => app.request('/auth/login', { method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+  const [recoverableName] = await admin`select username from users where id=${recoverable.user.id}`;
+  await admin`update users set temporary_password_set_at=now()-interval '8 days' where id=${recoverable.user.id}`;
+  await expectStatus(signIn(recoverableName!.username, recoverable.temporaryPassword), 403);
+  const longer = await (await expectStatus(request('SUPER_ADMIN', '/settings', 'PUT', { temporaryPasswordDays: 14 }), 200)).json() as {
+    temporaryPassword: { days: number; expired: number } };
+  assert.equal(longer.temporaryPassword.days, 14); assert.equal(longer.temporaryPassword.expired, 0);
+  await expectStatus(signIn(recoverableName!.username, recoverable.temporaryPassword), 200);
+  const shorter = await (await expectStatus(request('SUPER_ADMIN', '/settings', 'PUT', { temporaryPasswordDays: 3 }), 200)).json() as typeof longer;
+  assert.equal(shorter.temporaryPassword.expired, 1);
+  assert.match(((await (await expectStatus(signIn(recoverableName!.username, recoverable.temporaryPassword), 403)).json()) as { message: string }).message, /selama 3 hari/);
+  await expectStatus(request('SUPER_ADMIN', '/settings/temporary-passwords/renew', 'POST'), 200);
+  await expectStatus(signIn(recoverableName!.username, recoverable.temporaryPassword), 200);
+  await expectStatus(request('SUPER_ADMIN', '/settings', 'PUT', { temporaryPasswordDays: 7 }), 200);
+
+  const reset = await (await expectStatus(request('SUPER_ADMIN', `/users/${recoverable.user.id}/reset-password`, 'POST'), 200)).json() as { temporaryPassword: string };
+  assert.notEqual(reset.temporaryPassword, recoverable.temporaryPassword);
+  assert.equal((await admin`select count(*)::int as total from app_sessions where user_id=${recoverable.user.id} and revoked_at is null`)[0]!.total, 0);
+  await expectStatus(signIn(recoverableName!.username, recoverable.temporaryPassword), 401);
+  await expectStatus(signIn(recoverableName!.username, reset.temporaryPassword), 200);
+  await expectStatus(request('SUPER_ADMIN', `/users/${settingsAdmin}/reset-password`, 'POST'), 409);
+  await expectStatus(request('SUPER_ADMIN', `/users/${existingEmployeeUser}/reset-password`, 'POST'), 409);
+
+  await expectStatus(request('SUPER_ADMIN', '/settings/demo-accounts', 'POST', { phone: '123', department: 'WP3 Dept' }), 400);
+  await expectStatus(request('SUPER_ADMIN', '/settings/demo-accounts', 'POST', { phone: '081200000000', department: 'WP3 Hidden' }), 400);
+  type DemoCredentials = { credentials: { username: string; role: string; temporaryPassword: string }[] };
+  const [realBefore] = await admin`select (select count(*)::int from users) as users,(select count(*)::int from employees) as employees`;
+  const createDemo = async () => (await (await expectStatus(request('SUPER_ADMIN', '/settings/demo-accounts', 'POST',
+    { phone: '081200000000', department: 'wp3 dept' }), 201)).json() as DemoCredentials).credentials;
+  const demo = await createDemo();
+  const demoRows = await admin`select id,username,role,department,account_employee_id from users where is_demo order by username`;
+  users.push(...demoRows.map((row) => String(row.id))); employees.push(String(demoRows[0]!.account_employee_id));
+  assert.deepEqual(demoRows.map((row) => row.username), ['demo.admindept', 'demo.employee', 'demo.ga', 'demo.hod', 'demo.hr', 'demo.pm']);
+  assert.equal(demoRows.find((row) => row.role === 'HOD')!.department, 'WP3 Dept');
+  assert.equal(new Set(demo.map((row) => row.temporaryPassword)).size, 6, 'demo passwords are random, not the employee ID');
+  const demoHr = demoRows.find((row) => row.role === 'HR')!;
+  await expectStatus(signIn('demo.hr', demo.find((row) => row.role === 'HR')!.temporaryPassword), 200);
+  await expectStatus(request('SUPER_ADMIN', '/users/' + demoHr.id, 'PUT', { role: 'SUPER_ADMIN' }), 409);
+  // The runtime login can neither mark a real account as demo nor delete accounts itself.
+  await assert.rejects(runtime`update public.users set is_demo=true where id=${settingsAdmin}`, /permission denied/);
+  await assert.rejects(runtime`select * from public.delete_demo_accounts(${roleUsers.get('HR')!})`, /tidak diizinkan/);
+  const covered = await (await expectStatus(request('SUPER_ADMIN', '/settings'), 200)).json() as { roles: { role: string; demo: number }[]; demo: { phone: string } };
+  assert.ok(covered.roles.every((row) => row.demo === 1)); assert.equal(covered.demo.phone, '****0000');
+  // One demo account approved a TRF: it must survive as inactive, the unused ones disappear.
+  await admin`insert into status_history(trf_id,changed_by,changed_by_name,old_status,new_status) values (${createdTRF.id},${demoHr.id},'Demo','HOD_APPROVED','HR_APPROVED')`;
+  assert.deepEqual(await (await expectStatus(request('SUPER_ADMIN', '/settings/demo-accounts', 'DELETE'), 200)).json(), { deleted: 5, deactivated: 1 });
+  const kept = await admin`select id,is_active from users where is_demo`;
+  assert.equal(kept.length, 1); assert.equal(kept[0]!.id, demoHr.id); assert.equal(kept[0]!.is_active, false);
+  assert.equal((await admin`select count(*)::int as total from app_sessions where user_id=${demoHr.id} and revoked_at is null`)[0]!.total, 0);
+  await expectStatus(signIn('demo.hr', demo.find((row) => row.role === 'HR')!.temporaryPassword), 401);
+  // Creating them again reuses the kept account; without history everything can be removed.
+  assert.equal((await createDemo()).length, 6);
+  users.push(...(await admin`select id from users where is_demo`).map((row) => String(row.id)));
+  assert.equal((await admin`select is_active from users where id=${demoHr.id}`)[0]!.is_active, true);
+  await admin`delete from status_history where changed_by=${String(demoHr.id)}`;
+  assert.deepEqual(await (await expectStatus(request('SUPER_ADMIN', '/settings/demo-accounts', 'DELETE'), 200)).json(), { deleted: 6, deactivated: 0 });
+  const [realAfter] = await admin`select (select count(*)::int from users) as users,(select count(*)::int from employees) as employees`;
+  assert.deepEqual(realAfter, realBefore, 'demo clean-up leaves every real account and employee in place');
+
+  const queue = async (template: string, status: string, parts: string[]) => String((await admin`insert into notification_outbox
+    (trf_id,recipient_phone,template_key,payload,status,attempts,last_error,delivered_parts) values (${template === 'PHONE_VERIFICATION' ? null : createdTRF.id},
+    '081234567890',${template},'{}'::jsonb,${status},5,'Fixture',${parts}) returning id`)[0]!.id);
+  const [failed, sent, waiting, code] = [await queue('TRF_STATUS_CHANGED', 'FAILED', ['text']), await queue('TRF_STATUS_CHANGED', 'SENT', ['text', 'ticket']),
+    await queue('TRF_STATUS_CHANGED', 'PENDING', []), await queue('PHONE_VERIFICATION', 'SENT', [])];
+  const sentList = await (await expectStatus(request('SUPER_ADMIN', '/settings/whatsapp'), 200)).json() as { id: string; phone: string }[];
+  assert.equal(sentList[0]!.id, failed, 'failed messages come first'); assert.ok(sentList.every((row) => row.id !== code));
+  assert.equal(sentList[0]!.phone, '****7890');
+  await expectStatus(request('HR', `/settings/whatsapp/${failed}/resend`, 'POST'), 403);
+  await expectStatus(request('SUPER_ADMIN', `/settings/whatsapp/${failed}/resend`, 'POST'), 200);
+  await expectStatus(request('SUPER_ADMIN', `/settings/whatsapp/${failed}/resend`, 'POST'), 409);
+  await expectStatus(request('SUPER_ADMIN', `/settings/whatsapp/${sent}/resend`, 'POST'), 200);
+  await expectStatus(request('SUPER_ADMIN', `/settings/whatsapp/${waiting}/resend`, 'POST'), 409);
+  await expectStatus(request('SUPER_ADMIN', `/settings/whatsapp/${code}/resend`, 'POST'), 404);
+  const requeued = await admin`select id,status,attempts,delivered_parts from notification_outbox where id in ${admin([failed, sent])}`;
+  assert.ok(requeued.every((row) => row.status === 'PENDING' && row.attempts === 0));
+  assert.deepEqual(requeued.find((row) => row.id === failed)!.delivered_parts, ['text'], 'only undelivered parts are sent again');
+  assert.deepEqual(requeued.find((row) => row.id === sent)!.delivered_parts, []);
+  await admin`delete from notification_outbox where id in ${admin([failed, sent, waiting, code])}`;
+  const settingsAudit = await admin`select entity,action,before_data,after_data from admin_audit where entity in ('SETTING','OUTBOX') and actor_user_id=${settingsAdmin}`;
+  assert.equal(settingsAudit.length, 6); assert.ok(!JSON.stringify(settingsAudit).includes('argon2'));
   const adminId = roleUsers.get('SUPER_ADMIN')!;
   const [auditBefore] = await admin`select count(*)::int as total from public.admin_audit where entity_id=${adminId}`;
   await expectStatus(request('SUPER_ADMIN', '/users/' + adminId + '/deactivate', 'POST'), 409);

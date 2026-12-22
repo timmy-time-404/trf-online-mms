@@ -18,7 +18,7 @@ Cabang: `NEEDS_REVISION`, `REJECTED`, `CANCELLED`. Status akhir: `OS_GENERATED`,
 
 ## Aksi dan siapa yang boleh (aturan tombol di UI)
 
-API memeriksa PIC Employee pemilik akun, termasuk akun role terpisah. PIC tidak boleh memvalidasi, menyetujui, memulai proses GA, menandai tiket, atau mengonfirmasi kembali untuk Early Recall dirinya sendiri. PIC kosong/tidak aktif juga ditolak; pesan server ditampilkan pada dialog aksi. Gunakan PIC lain yang berwenang, tanpa skip tahap. Acknowledgement Employee sendiri tetap diperbolehkan. Migrasi `0030_independent_recall_review` juga memeriksa transisi positif saat fungsi SQL menulis riwayat; penolakan membatalkan seluruh transaksi termasuk TRF, OS dan notifikasi.
+Keputusan 16 Desember mengizinkan PIC memproses Early Recall miliknya sendiri melalui akun role, pada tahap yang menjadi wewenangnya. Role, department, status, tanggal aktual dan dokumen tetap divalidasi; tidak ada skip tahap. PIC kosong/tidak aktif tetap ditolak oleh API dan fungsi SQL. Migrasi `0033_owner_approved_self_processing` menyimpan snapshot identitas/role dan penanda self-processing dalam metadata riwayat baru; penandanya juga terlihat pada halaman detail. Pemulihan OS dari RETURNED_TO_SITE mencatat pelaku dan tetap idempotent. Riwayat sebelum migrasi tidak ditulis ulang. Lihat [keputusan pemilik](decisions-2026-12-16.md).
 
 | Aksi API | Peran | Status saat aksi |
 |---|---|---|

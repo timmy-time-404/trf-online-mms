@@ -39,7 +39,7 @@ test.describe('a new account', () => {
     await dialog.getByLabel('Employee pemilik akun (PIC)', { exact: false }).selectOption({ index: 1 });
     const picLabel = await dialog.getByLabel('Employee pemilik akun (PIC)', { exact: false }).locator('option:checked').textContent();
     const expectedPassword = picLabel!.split(' · ')[1];
-    await dialog.getByPlaceholder('e.g. IT, HR, Finance').fill('HRMD');
+    await dialog.getByLabel('Department', { exact: true }).selectOption('HRMD');
     await dialog.getByRole('button', { name: 'Save' }).click();
     const created = page.getByRole('dialog', { name: 'Akun berhasil dibuat' });
     temporaryPassword = await created.getByRole('textbox', { name: 'Password sementara' }).inputValue();

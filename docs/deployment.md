@@ -58,7 +58,7 @@ HR dan Super Admin dapat menambah SITE resmi melalui tombol **Tambah SITE** di E
 
 Migrasi `0024_stable_account_employee` mengisi relasi `users.account_employee_id` dari mapping lama dan menjaga kaitan akun role saat username diubah. Relasi ini terpisah dari identitas pemilik TRF; hak akses TRF tidak diperluas. Akun lama yang telah kehilangan prefix sebelum migrasi dan tidak memiliki relasi eksplisit memerlukan rekonsiliasi resmi, bukan tebakan berdasarkan email bersama. Migrasi `0025_site_master` menambah izin insert SITE, kode unik, dan audit LOCATION. Jalankan migrasi sebelum API versi baru pada deployment yang disetujui nanti.
 
-Migrasi `0030_independent_recall_review` menyatukan pemeriksaan PIC independen TRF/Early Recall dan melindungi transisi positif dari pemanggilan fungsi SQL langsung. API baru memerlukan fungsi ini beserta izin EXECUTE runtime; `/health/ready` menolak versi skema/izin yang belum sesuai. Jalankan migrasi sebelum startup API pada deployment yang disetujui. Migrasi tidak mengubah transaksi lama; Early Recall yang pernah diproses PIC sendiri memerlukan peninjauan operasional tersendiri.
+Migrasi `0030_independent_recall_review` memperkenalkan pemeriksaan PIC TRF/Early Recall. Keputusan 16 Desember melalui migrasi `0033_owner_approved_self_processing` mengizinkan PIC aktif memproses pengajuan sendiri pada tahap role-nya. Signature fungsi lama dipertahankan untuk kompatibilitas RPC/readiness, sementara audit riwayat baru menyimpan snapshot user/role/PIC/pemohon dan penanda self-processing. Riwayat lama tidak ditulis ulang. Pemulihan OS dari RETURNED_TO_SITE mencatat pelaku dan retry tetap idempotent. Role, department, status, dokumen dan actual tetap diperiksa. Jalankan migrasi sebelum API/UI baru pada deployment yang disetujui.
 
 ### Edit profil Employee tanpa cycle
 
@@ -106,7 +106,7 @@ Reset hanya untuk database disposable atau pengosongan yang disetujui secara ter
 - Satu VPS diterima sebagai single point of failure.
 
 **Urutan pada hari go-live** (di VPS, dari `/opt/trf-dev/foundation`, dengan `FULL="sudo docker compose --env-file deploy/.env -f deploy/compose.yaml -f deploy/compose.auth.yaml -f deploy/compose.domain.yaml"`):
-1. Konfirmasi PIC tiap role, department dan pengganti. Satu akun role untuk satu PIC; petakan Employee pemiliknya melalui User Management. Akun tanpa PIC tidak dapat memproses approval. Pemohon tidak dapat memakai akun role untuk memverifikasi/menyetujui/memproses TRF pribadinya.
+1. Konfirmasi PIC aktif untuk tiap role dan department yang ikut go-live. Petakan satu Employee ke setiap akun role melalui User Management. Akun Employee dipakai untuk mengajukan TRF dan Early Recall. PIC boleh memproses pengajuan sendiri pada tahap yang menjadi kewenangan akun role-nya. Semua tahap tetap berlaku dan riwayat mencatat identitas pelaku serta penanda pemrosesan pengajuan sendiri. Lihat [keputusan pemilik 16 Desember](spec/decisions-2026-12-16.md).
 2. Umumkan maintenance, ambil backup terbaru, verifikasi dump dan dokumen, lalu pastikan rencana rollback kompatibel dengan migrasi. Jangan reset atau menghapus data Employee lama.
 3. Sebelum menyalakan image baru, konfigurasi `WA_MODE=all`, `PHONE_VERIFICATION=required`, token Fonnte yang terisi, penyimpanan dokumen dan signing key. API produksi menolak startup bila worker OTP tidak dapat dibentuk. Rotasi secret yang perlu diganti dengan rencana pemulihan; perubahan signing key memengaruhi link dokumen.
 4. Rilis hanya commit yang CI-nya hijau melalui jalur `dev` → PR rilis `main` → approval environment production. Jalankan migrasi sebelum API baru, schema guard, provisioning runtime dan readiness sesuai release script. Integrasi ke `dev` tidak melakukan deploy VPS.
@@ -380,7 +380,7 @@ Exit code 0 berarti semua pemeriksaan lulus.
 
 ## CI/CD (deploy otomatis)
 
-Rilis normal: merge ke `main` → workflow **Deploy** → approve di environment `production` → `deploy/release.sh` dijalankan di VPS. Manual tetap bisa:
+Rilis normal: merge ke `main` → workflow **Deploy** → approve di environment `production` → arsip diunggah dan diverifikasi dengan SHA-256 → `deploy/release.sh` dijalankan di VPS. Koneksi SSH ke VPS bisa putus kapan saja, jadi setiap tahap aman diulang. Upload dicoba maksimal lima kali, 60 detik per percobaan; VPS menghentikan upload yang macet setelah 45 detik supaya lock-nya lepas. Rilis tetap berjalan sampai selesai walau koneksi putus. `deploy/run-remote.sh` lalu menyambung lagi, menunggu rilis itu, dan melaporkan hasilnya tanpa menjalankannya dua kali. Rilis yang gagal hanya diulang lewat upload baru, yaitu re-run job. Log rilis terakhir ada di `/opt/trf-dev/backups/incoming/last-release.log`. Forced command memakai lock agar dua deploy/rollback tidak berjalan bersamaan. Manual tetap bisa:
 
 ```sh
 cd /opt/trf-dev/foundation
@@ -390,7 +390,7 @@ sh deploy/release.sh rollback <tag-sebelumnya>
 
 ### Setup sekali (pemilik repo)
 
-1. Di VPS, `~/.ssh/authorized_keys` root berisi kunci `trf-github-deploy` dengan `restrict,command="sh /opt/trf-dev/foundation/deploy/ci-entry.sh"` — kunci ini hanya bisa `release`/`rollback`.
+1. Di VPS, `~/.ssh/authorized_keys` root berisi kunci `trf-github-deploy` dengan `restrict,command="sh /opt/trf-dev/foundation/deploy/ci-entry.sh"` — kunci ini hanya bisa `upload`/`release`/`rollback`. **Sebelum workflow baru dipakai**, pemilik memasang versi `ci-entry.sh` ini di VPS dan memastikan direktori `/opt/trf-dev/backups/incoming` dapat ditulis serta `flock` tersedia. Skrip ini ikut diperbarui oleh setiap rilis, jadi perubahan padanya baru berlaku mulai rilis berikutnya.
 2. GitHub Secrets repo: `DEPLOY_SSH_KEY` (private key tersebut), `DEPLOY_KNOWN_HOSTS` (host key VPS), `DEPLOY_HOST` (`root@<ip>`).
 3. GitHub Environment `production`: required reviewer = PM, branch `main` saja.
 

@@ -10,5 +10,6 @@ export function createUsersRoutes(db: Database, origin: string) {
   app.delete('/:id', async (c) => c.json(await service.active(c.get('actor'), uuid(c.req.param('id')), false)));
   app.post('/:id/deactivate', async (c) => c.json(await service.active(c.get('actor'), uuid(c.req.param('id')), false)));
   app.post('/:id/enable', async (c) => c.json(await service.active(c.get('actor'), uuid(c.req.param('id')), true)));
+  app.post('/:id/reset-password', async (c) => c.json(await service.resetPassword(c.get('actor'), uuid(c.req.param('id')))));
   return app;
 }

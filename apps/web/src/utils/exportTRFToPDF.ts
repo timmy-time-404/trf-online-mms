@@ -305,7 +305,7 @@ const buildSubmittedStamp = (date?: string) => `
         <tr>
           <td style="width:70%;"><b>Total Amount</b><span class="sub-label" style="display:inline;"> / Jumlah Lumpsum</span></td>
           <td style="width:30%;font-weight:bold;text-align:right;">
-            IDR ${esc(trf.lumpsumAmount ? trf.lumpsumAmount.toLocaleString('id-ID') : '-')}
+            IDR ${esc(trf.lumpsumAmount !== undefined ? trf.lumpsumAmount.toLocaleString('id-ID') : '-')}
           </td>
         </tr>
         <tr>

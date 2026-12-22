@@ -23,7 +23,7 @@ describe('api skeleton', () => {
     expect((await app.request('/health/ready')).status).toBe(200);
     const schemaChecks=queries.join('\n');
     for (const required of ['public.users','public.app_sessions','public.trfs','created_by_user_id','public.employee_management_audit',
-      'public.require_independent_employee_reviewer'])
+      'public.require_independent_employee_reviewer','public.status_history','review_context'])
       expect(schemaChecks).toContain(required);
   });
 
@@ -33,6 +33,7 @@ describe('api skeleton', () => {
     ['public.employee_management_audit','permission denied for table employee_management_audit'],
     ['created_by_user_id','column created_by_user_id does not exist'],
     ['require_independent_employee_reviewer','function require_independent_employee_reviewer does not exist'],
+    ['review_context','column review_context does not exist'],
   ])(
     'keeps liveness up while readiness rejects %s: %s', async (target,message) => {
     const database = ((parts: TemplateStringsArray) => parts.join('').includes(target)

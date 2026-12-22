@@ -102,9 +102,9 @@ const getLocationTypeFilter = (
     case 'FLIGHT':
       return ['AIRPORT'];
     case 'SHIP':
-      return ['SEAPORT', 'PORT'];
+      return ['SEAPORT'];
     case 'TRAIN':
-      return ['TRAIN_STATION', 'STATION'];
+      return ['TRAIN_STATION'];
     default:
       return [];
   }

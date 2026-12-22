@@ -568,7 +568,7 @@ React.FC = () => {
         joinDate:
           formDialog.form.joinDate,
         birthDate:
-          formDialog.form.birthDate || undefined,
+          formDialog.form.birthDate || null,
         pointOfHire:
           formDialog.form
             .pointOfHire.trim(),
@@ -1786,8 +1786,9 @@ React.FC = () => {
                         Employee ID,
                         wajib diganti saat login
                         pertama, dan tidak berlaku
-                        lagi bila 7 hari tidak
-                        dipakai.
+                        lagi bila tidak dipakai
+                        sampai batas waktu yang
+                        diatur Super Admin.
                       </p>
                     </div>
                   </div>

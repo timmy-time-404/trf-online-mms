@@ -1,5 +1,7 @@
 # Keputusan pemilik proyek — 15 Desember 2026
 
+Aturan pengajuan pribadi pada catatan ini digantikan oleh [keputusan 16 Desember](decisions-2026-12-16.md). Catatan lainnya tetap berlaku.
+
 Keputusan sesi persiapan penggunaan nyata. Daftar PIC resmi belum ditetapkan dan tidak boleh ditebak dari jabatan atau relasi supervisor.
 
 | Topik | Keputusan |
@@ -13,5 +15,7 @@ Keputusan sesi persiapan penggunaan nyata. Daftar PIC resmi belum ditetapkan dan
 | Akun role | Satu PIC memiliki akun Employee untuk pengajuan pribadi dan akun role terpisah untuk tugasnya. Satu akun role dipegang satu PIC; pemiliknya dipetakan dengan relasi akun, bukan ditebak ulang dari username. Akun yang sudah ada tidak dipindahkan ke orang lain, termasuk akun lama yang belum dipetakan: nonaktifkan akun lama dan buat akun baru untuk PIC pengganti agar kredensial dan riwayat tetap terpisah. |
 | Pengajuan pribadi | Pemegang akun role tidak boleh memverifikasi, menyetujui, atau memproses TRF/Early Recall pribadinya melalui akun kedua. Untuk Early Recall, berlaku pada validasi HR, approval PM, proses GA, penandaan tiket, serta konfirmasi kembali yang membentuk OS. Akun tanpa PIC aktif juga ditolak. Tahap tersebut ditangani PIC lain yang berwenang. Tanpa pengganti, pengajuan menunggu; tidak ada skip otomatis. Acknowledgement oleh Employee pemilik pengajuan tetap diperbolehkan. |
 | Admin department | Setiap department memiliki Admin dan HOD. Khusus Earthworks terdapat dua Admin dengan PIC berbeda; antrean bersama dan satu verifikasi cukup. Nama penugasannya masih menunggu pihak perusahaan. HR, PM, GA mencakup lintas department. |
+
+Tanggal lahir tetap opsional: mengosongkan form menghapus nilai lama. API menerima `null` untuk menghapus dan mempertahankan nilai lama bila field tidak dikirim. Perubahan dicatat di `admin_audit` dalam transaksi yang sama; retry tidak menggandakan audit. Password awal/reset tetap Employee ID.
 
 Sinkronisasi sumber hanya mengoreksi roster awal yang belum mempunyai cycle/TRF/OS. Riwayat operasional yang sudah berjalan harus disesuaikan melalui Employee Management. Raw status dan tanggal sumber tetap memerlukan konfirmasi HR sebelum dipakai sebagai keadaan aktual.

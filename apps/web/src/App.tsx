@@ -46,6 +46,7 @@ const UsersPage = lazy(() => import('@/features/admin/users/UsersPage'));
 const EmployeeManagementPage = lazy(() => import('@/features/employees/EmployeeManagementPage'));
 const HotelManagementPage = lazy(() => import('@/features/hotels/HotelManagementPage'));
 const ProcessPage = lazy(() => import('@/features/process/ProcessPage'));
+const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'));
 const SuperAdminPage = lazy(() => import('@/features/super-admin/SuperAdminPage'));
 const VerifyPage = lazy(() => import('@/features/verify/VerifyPage'));
 const NotFoundPage = lazy(() => import('@/features/not-found/NotFoundPage'));
@@ -617,15 +618,7 @@ const App: React.FC = () => {
                   'SUPER_ADMIN',
                 ]}
               >
-                <div className="p-8 text-center">
-                  <h2 className="text-xl font-semibold">
-                    Pengaturan sistem belum tersedia
-                  </h2>
-
-                  <p className="mt-2 text-gray-500">
-                    Belum ada pengaturan yang dapat diubah di halaman ini. Hubungi pengelola sistem untuk perubahan konfigurasi.
-                  </p>
-                </div>
+                <SettingsPage />
               </ProtectedRoute>
             }
           />

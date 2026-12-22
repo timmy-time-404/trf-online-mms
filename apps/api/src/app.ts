@@ -18,6 +18,7 @@ import { createDocumentRoutes, createPublicDocumentRoutes } from './modules/docu
 import type { FileStorage } from './modules/documents/storage.ts';
 import { createPhoneVerificationRoutes } from './modules/phone-verification/routes.ts';
 import { createReportRoutes } from './modules/reports/routes.ts';
+import { createSettingsRoutes } from './modules/settings/routes.ts';
 import { requestLog } from './logging.ts';
 import { createClientErrorRoutes } from './clientErrors.ts';
 
@@ -47,6 +48,8 @@ export const createApp = (database?: ReturnType<typeof openDatabase>, origin?: s
         await database`select user_id, token_hash, expires_at, revoked_at from public.app_sessions limit 0`;
         await database`select id, employee_id, status, version, created_by_user_id from public.trfs limit 0`;
         await database`select operation_key,action,employee_id,actor_user_id,after_data from public.employee_management_audit limit 0`;
+        await database`select review_context from public.status_history limit 0`;
+        await database`select temporary_password_days from public.app_settings limit 0`;
         const [review] = await database`select has_function_privilege(current_user,
           'public.require_independent_employee_reviewer(uuid,uuid)','EXECUTE') as allowed`;
         if (review?.allowed !== true) throw new Error('Independent review routine is unavailable.');
@@ -78,6 +81,7 @@ export const createApp = (database?: ReturnType<typeof openDatabase>, origin?: s
     app.route('/notifications', createNotificationsRoutes(database, origin));
     app.route('/dashboard', createDashboardRoutes(database, origin));
     app.route('/reports', createReportRoutes(database, origin));
+    app.route('/settings', createSettingsRoutes(database, origin));
     if (services.storage) app.route('/trf-documents', createDocumentRoutes(database, origin, services.storage));
     if (services.storage && services.documentSigningKey)
       app.route('/public/documents', createPublicDocumentRoutes(database, services.storage, services.documentSigningKey));

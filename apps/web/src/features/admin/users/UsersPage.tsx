@@ -3,6 +3,12 @@ import { useTRFStore } from '@/store';
 import type { User } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { toast } from 'sonner';
+import { apiRequest } from '@/api/client';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { useAuthStore } from '@/store';
 import UserFormDialog from './UserFormDialog';
 
 export default function UsersPage() {
@@ -11,6 +17,21 @@ export default function UsersPage() {
 
   // ✅ State untuk mode edit
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
+
+  const currentUserId = useAuthStore((state) => state.currentUser?.id);
+  const [resetting, setResetting] = useState<User | null>(null);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [credential, setCredential] = useState<{ username: string; temporaryPassword: string } | null>(null);
+  const resetPassword = async () => {
+    if (!resetting) return;
+    setResetBusy(true);
+    try {
+      setCredential(await apiRequest('/users/' + resetting.id + '/reset-password', { method: 'POST' }));
+      setResetting(null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Password gagal direset. Coba lagi.');
+    } finally { setResetBusy(false); }
+  };
 
   // 🔍 State untuk Fitur Pencarian dan Filter
   const [searchQuery, setSearchQuery] = useState('');
@@ -120,6 +141,7 @@ export default function UsersPage() {
                             (Inactive)
                           </span>
                         )}
+                        {u.isDemo && <span className="ml-2 text-xs font-normal text-amber-800">(Demo)</span>}
                       </td>
                       <td className="p-3">{u.email}</td>
 
@@ -176,6 +198,10 @@ export default function UsersPage() {
                           Edit
                         </Button>
 
+                        {u.role !== 'EMPLOYEE' && u.is_active !== false && u.id !== currentUserId && (
+                          <Button size="sm" variant="outline" onClick={() => setResetting(u)}>Reset password</Button>
+                        )}
+
                         {/* TOMBOL DINAMIS (DISABLE / ENABLE) */}
                         {u.is_active !== false ? (
                           <Button
@@ -220,6 +246,21 @@ export default function UsersPage() {
           </div>
         </CardContent>
       </Card>
+
+      <ConfirmDialog open={!!resetting} onOpenChange={(v) => { if (!v && !resetBusy) setResetting(null); }}
+        title="Reset password?" confirmText="Reset password" cancelText="Batal" variant="warning" loading={resetBusy}
+        description={`Password ${resetting?.username ?? ''} diganti dengan password sementara dan semua sesinya berakhir.`}
+        onConfirm={() => void resetPassword()} />
+      <Dialog open={!!credential} onOpenChange={(v) => { if (!v) setCredential(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Password sementara {credential?.username}</DialogTitle>
+            <DialogDescription>Salin sekarang. Password hanya ditampilkan sekali dan wajib diganti saat login berikutnya.</DialogDescription>
+          </DialogHeader>
+          <Input aria-label="Password sementara" readOnly value={credential?.temporaryPassword ?? ''} autoComplete="off" />
+          <Button type="button" onClick={() => setCredential(null)}>Selesai</Button>
+        </DialogContent>
+      </Dialog>
 
       {/* MODAL */}
       <UserFormDialog
