@@ -188,6 +188,17 @@ try {
   const hr = await fixture('HOD_APPROVED');
   for (const body of [{}, { lumpsum: { amount: 123 } }, { lumpsum: { amount: '75000' } }])
     await expectStatus(request('HR', hr, 'approve', body), 400);
+  for (const action of ['approve', 'edit-approve']) {
+    const id = await fixture('HOD_APPROVED');
+    await expectStatus(request('HR', id, action, {
+      lumpsum: { amount: 0, note: 'Tanpa lumpsum' },
+      ...(action === 'edit-approve' ? { updates: {}, note: 'Business trip tanpa lumpsum' } : {}),
+    }), 200);
+    const row = await assertMutation(id, 'HR_APPROVED', 'HR');
+    assert.notEqual(row.lumpsum_amount, null);
+    assert.equal(Number(row.lumpsum_amount), 0);
+    assert.equal(row.lumpsum_input_by, users.get('HR'));
+  }
   await expectStatus(request('HOD', await fixture('PENDING_APPROVAL'), 'revise', { remarks: ' ' }), 400);
   await expectStatus(request('GA', await fixture('PM_APPROVED'), 'process', { ga_documents: { url: 'https://untrusted.invalid/file' } }), 400);
   await expectStatus(request('ADMIN_DEPT', 'queue', 'verify', { decision: 'YES' }), 400);

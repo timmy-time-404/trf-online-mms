@@ -12,7 +12,7 @@ async function fullyVisible(button: Locator, width: number) {
 }
 
 for (const width of [320, 768, 1024, 1440]) {
-  test(`TRF form actions stay visible at ${width}px`, async ({ browser }) => {
+  test(`TRF form actions stay visible at ${width}px`, async ({ browser }, testInfo) => {
     const page = await loginAs(browser, USERS.employee);
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/trf/new');
@@ -35,9 +35,9 @@ for (const width of [320, 768, 1024, 1440]) {
     await expect(page.getByRole('dialog', { name: 'Kirim TRF' })).toBeVisible();
     await page.getByRole('dialog', { name: 'Kirim TRF' }).getByRole('button', { name: 'Cancel' }).click();
     await footer.evaluate(element => window.scrollTo(0, window.scrollY + element.getBoundingClientRect().top - 200));
-    await page.screenshot({ path: `../docs/evidence/issue-78-after-footer-${width}.png` });
+    await page.screenshot({ path: testInfo.outputPath('trf-footer.png') });
     await addHotel.evaluate(element => window.scrollTo(0, window.scrollY + element.getBoundingClientRect().top - 200));
-    await page.screenshot({ path: `../docs/evidence/issue-78-after-header-${width}.png` });
+    await page.screenshot({ path: testInfo.outputPath('trf-header.png') });
   });
 }
 
