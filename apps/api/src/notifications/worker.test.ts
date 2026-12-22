@@ -90,10 +90,21 @@ describe('GA document notification', () => {
     const messages = renderOutbox({ id: 'outbox-1', trf_id: 'trf-1', early_recall_id: null,
       recipient_phone: '081234567890', template_key: 'TRF_STATUS_CHANGED', attempts: 0,
       payload: { newStatus: 'GA_PROCESSED', trfNumber: 'TRF-1', employeeName: 'Contoh Karyawan', actorName: 'GA' },
+      delivered_parts: [],
     }, { flightTicket: { path: 'trf-1/ticket.pdf', name: 'ticket.pdf' } }, () => 'https://example.invalid/signed-secret');
     expect(messages).toHaveLength(2);
     expect(messages[0]?.text).toContain('detail TRF');
     expect(messages[0]?.text).not.toContain('signed-secret');
     expect(messages[1]?.fileUrl).toBe('https://example.invalid/signed-secret');
+  });
+
+  it.each([[3_999_999, true], [4_000_000, false], [10 * 1024 * 1024, false]])('attaches a %i byte document: %s', (size, attached) => {
+    const [, document] = renderOutbox({ id: 'outbox-1', trf_id: 'trf-1', early_recall_id: null,
+      recipient_phone: '081234567890', template_key: 'TRF_STATUS_CHANGED', attempts: 0, delivered_parts: [],
+      payload: { newStatus: 'GA_PROCESSED', trfNumber: 'TRF-1', employeeName: 'Contoh Karyawan', actorName: 'GA' },
+    }, { flightTicket: { path: 'trf-1/ticket.pdf', name: 'ticket.pdf', size } }, () => 'https://example.invalid/file.pdf');
+    expect(document?.documentKey).toBe('flightTicket');
+    expect(Boolean(document?.fileUrl)).toBe(attached);
+    expect(document?.text.includes('terlalu besar')).toBe(!attached);
   });
 });

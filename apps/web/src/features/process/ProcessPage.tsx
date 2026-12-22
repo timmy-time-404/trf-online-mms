@@ -311,6 +311,7 @@ const ProcessPage: React.FC = () => {
             </DialogTitle>
             <DialogDescription>
               Upload minimal 1 dokumen (PDF/PNG/JPG, maks. 10 MB) sebelum memproses TRF ini.
+              File 4 MB ke atas tidak terkirim lewat WhatsApp; karyawan mengunduhnya di aplikasi.
             </DialogDescription>
           </DialogHeader>
 
