@@ -7,17 +7,17 @@ DO $$
 BEGIN
   ASSERT current_setting('server_version_num')::int BETWEEN 170000 AND 179999,
     'Expected PostgreSQL 17';
-  ASSERT (SELECT count(*) FROM pg_tables WHERE schemaname = 'public') = 24, -- +1 admin_audit in 0011, +1 phone_verification_codes in 0014
+  ASSERT (SELECT count(*) FROM pg_tables WHERE schemaname = 'public') = 25, -- +1 admin_audit in 0011, +1 phone_verification_codes in 0014, +1 app_settings in 0037
     'Unexpected table count';
   ASSERT (SELECT count(*) FROM pg_views WHERE schemaname = 'public') = 1,
     'Unexpected view count';
   ASSERT (SELECT count(*) FROM pg_sequences WHERE schemaname = 'public') = 3, -- +1 trf_number_seq in 0010
     'Unexpected sequence count';
-  ASSERT (SELECT count(*) FROM pg_indexes WHERE schemaname = 'public') = 111, -- +1 in 0024, +1 in 0025
+  ASSERT (SELECT count(*) FROM pg_indexes WHERE schemaname = 'public') = 112, -- +1 in 0024, +1 in 0025, +1 in 0037
     'Unexpected index count';
-  ASSERT (SELECT count(*) FROM pg_constraint WHERE connamespace = 'public'::regnamespace) = 179, -- account ownership and draft creator FKs
+  ASSERT (SELECT count(*) FROM pg_constraint WHERE connamespace = 'public'::regnamespace) = 183, -- account ownership and draft creator FKs, +4 in 0037
     'Unexpected constraint count';
-  ASSERT (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace) = 58, -- +1 review-context stamp in 0033
+  ASSERT (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace) = 61, -- +1 review-context stamp in 0033, +3 in 0037
     'Unexpected routine count';
   ASSERT (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
     WHERE c.relnamespace = 'public'::regnamespace AND NOT t.tgisinternal) = 20, -- +2 review-context triggers in 0033

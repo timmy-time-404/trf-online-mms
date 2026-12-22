@@ -20,4 +20,4 @@ Sistem lama memicu WhatsApp dari browser tanpa menunggu hasilnya, sehingga notif
 
 ## Konsekuensi
 
-Notifikasi dijamin terkirim minimal sekali, jadi pesan yang sama bisa saja terkirim dua kali dan isinya harus tetap aman kalau itu terjadi. Status pengiriman tercatat dan bisa diaudit.
+Pesan yang sudah diterima Fonnte dicatat satu per satu dan tidak dikirim lagi saat retry. Pengiriman tetap minimal sekali: kalau pencatatan itu sendiri gagal, pesan yang sama bisa terkirim dua kali dan isinya harus tetap aman. Status pengiriman tercatat dan bisa diaudit.

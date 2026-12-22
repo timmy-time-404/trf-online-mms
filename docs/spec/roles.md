@@ -42,8 +42,8 @@ Sumber: `apps/web/src/App.tsx`. [kode]
 | `/manpower-dashboard` | HOD, HR, PM, SUPER_ADMIN |
 | `/employees` | HR, SUPER_ADMIN |
 | `/hotels` | GA, SUPER_ADMIN |
-| `/admin/users`, `/super-admin` | SUPER_ADMIN |
-| `/reports`, `/settings` | Placeholder "Coming soon" |
+| `/admin/users`, `/super-admin`, `/settings` | SUPER_ADMIN |
+| `/reports` | HR, PM, SUPER_ADMIN |
 
 ## Login dan sesi
 
