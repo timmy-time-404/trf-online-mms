@@ -23,6 +23,7 @@ import {
   LogOut,
   Menu,
   Plane,
+  Settings,
   Shield,
   User,
   UserPlus,
@@ -180,6 +181,12 @@ const NAVIGATION_ITEMS: NavigationItem[] = [
     path: '/super-admin',
     label: 'Super Admin',
     icon: Crown,
+    roles: ['SUPER_ADMIN'],
+  },
+  {
+    path: '/settings',
+    label: 'Pengaturan',
+    icon: Settings,
     roles: ['SUPER_ADMIN'],
   },
 ];
