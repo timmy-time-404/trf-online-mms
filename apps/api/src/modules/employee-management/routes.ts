@@ -34,6 +34,7 @@ export function createEmployeeManagementRoutes(db: Database, origin: string) {
       if (action === 'list') {
         const listed = await rpc(tx, 'list_employee_management_records', {
           ...args, p_search: parse(optionalText, body.search), p_include_inactive: parse(z.boolean().default(true), body.includeInactive),
+          p_limit: parse(z.number().int().min(1).max(1000).default(1000), body.limit), p_offset: parse(z.number().int().min(0).max(1_000_000).default(0), body.offset),
         }) as { items?: { employee_id: string }[] } & Record<string, unknown>;
         // The legacy routine predates birth dates; add them for the edit form.
         const ids = (listed.items ?? []).map((record) => record.employee_id);

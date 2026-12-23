@@ -97,8 +97,11 @@ export interface EmployeeManagementListResponse {
   action: 'list';
   requestId: string;
   items: EmployeeManagementRecord[];
+  /** Employees that match the search, over all pages. */
   total: number;
   returned: number;
+  /** Whole directory, whatever the search. */
+  summary: { total: number; active: number; planned: number };
 }
 
 export interface EmployeeManagementMutationResponse {
@@ -194,13 +197,16 @@ export const getEmployeeManagementMasterData =
     });
 
 export const listEmployeeManagementRecords = (
-  search = '',
-  includeInactive = true,
+  input: {
+    search: string;
+    includeInactive: boolean;
+    limit: number;
+    offset: number;
+  },
 ): Promise<EmployeeManagementListResponse> =>
   invokeEmployeeManagement<EmployeeManagementListResponse>({
     action: 'list',
-    search,
-    includeInactive,
+    ...input,
   });
 
 export const createEmployeeOnboarding = (
