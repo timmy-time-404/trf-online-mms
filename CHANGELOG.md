@@ -13,6 +13,7 @@ Perubahan yang terlihat oleh pengguna dan operator, terbaru di atas. Setiap rili
 - Laporan Lead Time di menu **Laporan Lead Time** (HR, PM, SUPER_ADMIN): lead time per TRF dan per tahap dalam hari kerja WITA, target 4 hari, dan ekspor Excel (#46).
 - Verifikasi nomor WhatsApp dengan kode OTP saat login pertama dan saat nomor diubah. Aktif hanya dengan `PHONE_VERIFICATION=required` (#49).
 - `WA_MODE=all` untuk mengirim WhatsApp ke semua karyawan di production. Default tetap `allowlist` (#44).
+- Filter role di halaman **Super Admin** dan **User Management**, lengkap dengan jumlah akun per role. Di User Management filter ini bisa digabung dengan pencarian dan status.
 - Skrip reset go-live (`deploy/golive-reset.sh`) untuk mengosongkan database UAT menjadi production, dengan langkah go-live dan target pemulihan di `docs/deployment.md` (#47).
 
 ### Diubah

@@ -9,6 +9,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { useAuthStore } from '@/store';
+import RoleFilter, { type RoleFilterValue } from './RoleFilter';
 import UserFormDialog from './UserFormDialog';
 
 export default function UsersPage() {
@@ -37,12 +38,14 @@ export default function UsersPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL'); // Pilihan: 'ALL', 'ACTIVE', 'INACTIVE'
 
+  const [roleFilter, setRoleFilter] = useState<RoleFilterValue>('ALL');
+
   useEffect(() => {
     fetchUsers();
   }, [fetchUsers]);
 
   // ⚙️ Logika Penyaringan Data Client-Side
-  const filteredUsers = users.filter((user) => {
+  const matchingUsers = users.filter((user) => {
     // 1. Filter berdasarkan Username (case-insensitive)
     const matchesSearch = user.username
       ?.toLowerCase()
@@ -58,6 +61,7 @@ export default function UsersPage() {
 
     return matchesSearch && matchesStatus;
   });
+  const filteredUsers = roleFilter === 'ALL' ? matchingUsers : matchingUsers.filter((user) => user.role === roleFilter);
 
   return (
     <div className="space-y-6">
@@ -104,6 +108,8 @@ export default function UsersPage() {
           </select>
         </div>
       </div>
+
+      <RoleFilter users={matchingUsers} value={roleFilter} onChange={setRoleFilter} />
 
       {/* TABLE CARD */}
       <Card className="border shadow-sm">
