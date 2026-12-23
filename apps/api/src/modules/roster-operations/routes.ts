@@ -44,7 +44,7 @@ export function createRosterOperationsRoutes(db: Database, origin: string) {
           activeBucketCount: items.length, totalRemainingDays: items.reduce((sum, i) => sum + i.remaining_days, 0) } };
       }
       if (action === 'os_adjustment_options') return {
-        employees: await tx`select id,employee_code,employee_name,department,job_title,is_active from public.employees where is_active=true order by employee_code limit 1000`,
+        employees: await tx`select id,employee_code,employee_name,department,job_title,is_active from public.employees where is_active=true order by employee_code`,
         cycles: await tx`select id,employee_id,cycle_number,status,planned_site_in,planned_site_out,actual_site_in,actual_site_out,
           planned_leave_start,planned_leave_end,actual_leave_start,actual_leave_end from public.employee_site_cycles where status<>'CANCELLED' order by cycle_number desc limit 3000`,
       };

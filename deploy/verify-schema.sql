@@ -13,7 +13,7 @@ BEGIN
     'Unexpected view count';
   ASSERT (SELECT count(*) FROM pg_sequences WHERE schemaname = 'public') = 3, -- +1 trf_number_seq in 0010
     'Unexpected sequence count';
-  ASSERT (SELECT count(*) FROM pg_indexes WHERE schemaname = 'public') = 112, -- +1 in 0024, +1 in 0025, +1 in 0037
+  ASSERT (SELECT count(*) FROM pg_indexes WHERE schemaname = 'public') = 113, -- +1 in 0024, +1 in 0025, +1 in 0037, +1 in 0038
     'Unexpected index count';
   ASSERT (SELECT count(*) FROM pg_constraint WHERE connamespace = 'public'::regnamespace) = 183, -- account ownership and draft creator FKs, +4 in 0037
     'Unexpected constraint count';

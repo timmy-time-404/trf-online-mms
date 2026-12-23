@@ -78,6 +78,32 @@ try {
   }
   const orderedSources = await (await expectStatus(request('HR','/employee-management','POST',{action:'list'}),200)).json() as typeof sourceList;
   assert.equal(orderedSources.items.find(row=>row.employee_id===owner)?.sourceInfo?.status,'D23');
+  // More employees than one response may hold: every one must stay reachable by page and by search.
+  const bulk = (await admin<{ id: string }[]>`insert into employees(employee_code,employee_name,department,is_active)
+    select 'BULK-'||lpad(n::text,4,'0'),'Bulk Employee '||lpad(n::text,4,'0'),'Survey',n>5 from generate_series(1,1010) n returning id`).map(row=>row.id);
+  employees.push(...bulk);
+  const list = async (input: object) => await (await expectStatus(request('HR','/employee-management','POST',{action:'list',...input}),200)).json() as {
+    items:{employee_id:string;employee_code:string}[]; total:number; returned:number; summary:{total:number;active:number;planned:number}};
+  const [everyone] = await admin`select count(*)::int as total from employees`;
+  const seen = new Set<string>();
+  for (let offset=0; offset<everyone!.total; offset+=500) {
+    const page = await list({limit:500,offset});
+    assert.equal(page.total,everyone!.total); assert.equal(page.returned,page.items.length);
+    page.items.forEach(row=>seen.add(row.employee_id));
+  }
+  assert.equal(seen.size,everyone!.total,'Paging must reach every employee exactly once');
+  const found = await list({search:' bulk-1010 ',limit:50});
+  assert.deepEqual(found.items.map(row=>row.employee_code),['BULK-1010']); assert.equal(found.total,1);
+  assert.equal(found.summary.total,everyone!.total,'Summary covers the whole directory, not the search result');
+  assert.equal((await list({search:'%'})).total,0,'Search text is literal, not a pattern');
+  const beyond = await list({search:'bulk-1010',limit:50,offset:50});
+  assert.equal(beyond.total,1); assert.equal(beyond.items.length,0);
+  assert.ok((await list({search:'bulk-0001',includeInactive:false})).total===0);
+  for (const invalid of [{limit:0},{limit:1001},{limit:1.5},{offset:-1}])
+    await expectStatus(request('HR','/employee-management','POST',{action:'list',...invalid}),400);
+  const options = await (await expectStatus(request('HR','/roster-operations','POST',{action:'os_adjustment_options'}),200)).json() as {employees:{id:string}[]};
+  const [active] = await admin`select count(*)::int as total from employees where is_active`;
+  assert.equal(options.employees.length,active!.total,'The OS adjustment picker must offer every active employee');
   await expectStatus(request('SUPER_ADMIN','/users','POST',{...body,account_employee_id:null}),400);
   await expectStatus(request('SUPER_ADMIN','/users','POST',{...body,account_employee_id:randomUUID()}),400);
   await expectStatus(request(null,'/locations','POST',{name:'Test Site',code:'SITE-TEST'}),401);

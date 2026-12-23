@@ -25,6 +25,9 @@ Perubahan yang terlihat oleh pengguna dan operator, terbaru di atas. Setiap rili
 - Password awal karyawan adalah tanggal lahir (`DDMMYYYY`), yang wajib diganti saat login pertama. Form karyawan meminta tanggal lahir (#48).
 - Satu email boleh dipakai beberapa akun. Username tetap unik dan tetap dipakai untuk login (#50).
 
+### Diperbaiki
+- Halaman Employees menampilkan dan mencari semua karyawan. Sebelumnya hanya 1.000 nama pertama yang dimuat, dan angka Active account ikut terpotong. Daftar kini 50 baris per halaman. Pilihan karyawan di penyesuaian OS juga tidak lagi dibatasi 1.000.
+
 ### Keamanan
 - Database menolak TRF tanpa karyawan yang valid, role yang tidak dikenal, dan penghapusan TRF selain draft. Fungsi database tidak lagi berjalan dengan hak superuser (#35).
 - Tombol ikon memiliki label untuk screen reader (#37).
