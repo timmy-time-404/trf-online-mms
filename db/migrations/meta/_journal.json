@@ -39,6 +39,7 @@
     { "idx": 34, "version": "7", "when": 1795392000034, "tag": "0034_ground_travel_cities", "breakpoints": false },
     { "idx": 35, "version": "7", "when": 1795392000035, "tag": "0035_travel_locations_excel", "breakpoints": false },
     { "idx": 36, "version": "7", "when": 1795392000036, "tag": "0036_outbox_delivered_parts", "breakpoints": false },
-    { "idx": 37, "version": "7", "when": 1795392000037, "tag": "0037_superadmin_settings", "breakpoints": false }
+    { "idx": 37, "version": "7", "when": 1795392000037, "tag": "0037_superadmin_settings", "breakpoints": false },
+    { "idx": 38, "version": "7", "when": 1795392000038, "tag": "0038_employee_list_paging", "breakpoints": false }
   ]
 }

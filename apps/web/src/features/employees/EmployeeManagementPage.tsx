@@ -5,6 +5,8 @@ import DepartmentTransferReview, { type RoleDecisionInputs } from './DepartmentT
 import {
   CalendarDays,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Edit3,
   KeyRound,
@@ -152,12 +154,10 @@ const formatDate = (
   ).format(date);
 };
 
-const normalizeSearch = (
-  value: string,
-): string =>
-  value
-    .trim()
-    .toLocaleLowerCase('id-ID');
+const PAGE_SIZE = 50;
+
+const formatCount = (value: number): string =>
+  value.toLocaleString('id-ID');
 
 const isSevenDigitEmployeeCode = (
   value: string,
@@ -226,6 +226,13 @@ React.FC = () => {
     setSearch,
   ] = React.useState('');
 
+  // What the server was asked for; follows the search box once typing stops.
+  const [query, setQuery] = React.useState({ search: '', page: 1 });
+  const [total, setTotal] = React.useState(0);
+  const [firstShown, setFirstShown] = React.useState(1);
+  const [summary, setSummary] = React.useState({ total: 0, active: 0, planned: 0 });
+  const latestRequest = React.useRef(0);
+
   const [
     includeInactive,
     setIncludeInactive,
@@ -277,6 +284,7 @@ React.FC = () => {
       ) => {
         if (!isAllowed) return;
 
+        const request = ++latestRequest.current;
         setIsLoading(true);
 
         try {
@@ -285,16 +293,31 @@ React.FC = () => {
             listResponse,
           ] = await Promise.all([
             getEmployeeManagementMasterData(),
-            listEmployeeManagementRecords(
-              '',
+            listEmployeeManagementRecords({
+              search: query.search,
               includeInactive,
-            ),
+              limit: PAGE_SIZE,
+              offset: (query.page - 1) * PAGE_SIZE,
+            }),
           ]);
+
+          // A newer search or page is already on its way.
+          if (request !== latestRequest.current) return;
 
           setMasterData(
             masterResponse.masterData,
           );
 
+          setSummary(listResponse.summary);
+          setTotal(listResponse.total);
+
+          const lastPage = Math.max(1, Math.ceil(listResponse.total / PAGE_SIZE));
+          if (query.page > lastPage) {
+            setQuery(current => ({ ...current, page: lastPage }));
+            return;
+          }
+
+          setFirstShown((query.page - 1) * PAGE_SIZE + 1);
           setRecords(
             listResponse.items,
           );
@@ -305,18 +328,20 @@ React.FC = () => {
             );
           }
         } catch (error) {
+          if (request !== latestRequest.current) return;
           toast.error(
             error instanceof Error
               ? error.message
               : 'Gagal mengambil Employee Management.',
           );
         } finally {
-          setIsLoading(false);
+          if (request === latestRequest.current) setIsLoading(false);
         }
       },
       [
         includeInactive,
         isAllowed,
+        query,
       ],
     );
 
@@ -324,63 +349,14 @@ React.FC = () => {
     void loadData();
   }, [loadData]);
 
-  const filteredRecords =
-    React.useMemo(() => {
-      const keyword =
-        normalizeSearch(search);
+  React.useEffect(() => {
+    const next = search.trim();
+    if (next === query.search) return;
+    const timer = window.setTimeout(() => setQuery({ search: next, page: 1 }), 300);
+    return () => window.clearTimeout(timer);
+  }, [search, query.search]);
 
-      if (!keyword) {
-        return records;
-      }
-
-      return records.filter(
-        record => {
-          const searchable =
-            normalizeSearch(
-              [
-                record.employee_code,
-                record.employee_name,
-                record.department,
-                record.section,
-                record.job_title,
-                record.email,
-                record.phone,
-                record.roster_code,
-                record.site_name,
-                record.cycle_status,
-              ]
-                .filter(Boolean)
-                .join(' '),
-            );
-
-          return searchable.includes(
-            keyword,
-          );
-        },
-      );
-    }, [records, search]);
-
-  const activeCount =
-    React.useMemo(
-      () =>
-        records.filter(
-          record =>
-            record.employee_is_active &&
-            record.user_is_active,
-        ).length,
-      [records],
-    );
-
-  const plannedCount =
-    React.useMemo(
-      () =>
-        records.filter(
-          record =>
-            record.cycle_status ===
-            'PLANNED',
-        ).length,
-      [records],
-    );
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const openCreateDialog = () => {
     setRoleDecisions({});
@@ -864,10 +840,10 @@ React.FC = () => {
 
             <div>
               <p className="text-sm text-gray-500">
-                Total displayed
+                Total employee
               </p>
               <p className="text-2xl font-semibold text-gray-900">
-                {records.length}
+                {formatCount(summary.total)}
               </p>
             </div>
           </CardContent>
@@ -884,7 +860,7 @@ React.FC = () => {
                 Active account
               </p>
               <p className="text-2xl font-semibold text-gray-900">
-                {activeCount}
+                {formatCount(summary.active)}
               </p>
             </div>
           </CardContent>
@@ -901,7 +877,7 @@ React.FC = () => {
                 Planned cycle
               </p>
               <p className="text-2xl font-semibold text-gray-900">
-                {plannedCount}
+                {formatCount(summary.planned)}
               </p>
             </div>
           </CardContent>
@@ -929,6 +905,7 @@ React.FC = () => {
 
               <Input
                 value={search}
+                aria-label="Cari employee"
                 onChange={event =>
                   setSearch(
                     event.target.value,
@@ -945,12 +922,15 @@ React.FC = () => {
                 checked={
                   includeInactive
                 }
-                onChange={event =>
+                onChange={event => {
                   setIncludeInactive(
                     event.target
                       .checked,
-                  )
-                }
+                  );
+                  setQuery(current =>
+                    current.page === 1 ? current : { ...current, page: 1 },
+                  );
+                }}
                 className="h-4 w-4 rounded border-gray-300"
               />
               Tampilkan employee
@@ -958,12 +938,12 @@ React.FC = () => {
             </label>
           </div>
 
-          {isLoading ? (
+          {isLoading && records.length === 0 ? (
             <div className="flex min-h-64 items-center justify-center text-sm text-gray-500">
               <Loader2 className="mr-2 h-5 w-5 animate-spin" />
               Mengambil employee...
             </div>
-          ) : filteredRecords.length === 0 ? (
+          ) : records.length === 0 ? (
             <div className="rounded-lg border border-dashed p-12 text-center">
               <UserRound className="mx-auto h-10 w-10 text-gray-300" />
 
@@ -978,7 +958,7 @@ React.FC = () => {
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div aria-busy={isLoading} className={cn('overflow-x-auto', isLoading && 'opacity-60')}>
               <table className="w-full min-w-[1180px] border-collapse text-sm">
                 <thead>
                   <tr className="border-b bg-gray-50 text-left text-xs font-medium uppercase tracking-wide text-gray-500">
@@ -1004,7 +984,7 @@ React.FC = () => {
                 </thead>
 
                 <tbody>
-                  {filteredRecords.map(
+                  {records.map(
                     employee => {
                       const active =
                         employee
@@ -1267,6 +1247,42 @@ React.FC = () => {
                   )}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {records.length > 0 && (
+            <div className="mt-4 flex flex-col justify-between gap-3 border-t pt-4 sm:flex-row sm:items-center">
+              <p role="status" className="text-sm text-gray-500">
+                Menampilkan {formatCount(firstShown)}–{formatCount(firstShown + records.length - 1)} dari {formatCount(total)} employee
+              </p>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setQuery(current => ({ ...current, page: current.page - 1 }))}
+                  disabled={query.page <= 1}
+                >
+                  <ChevronLeft className="mr-1 h-4 w-4" />
+                  Sebelumnya
+                </Button>
+
+                <span className="order-first w-full text-sm text-gray-600 sm:order-none sm:w-auto sm:min-w-24 sm:text-center">
+                  Halaman {query.page} dari {totalPages}
+                </span>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setQuery(current => ({ ...current, page: current.page + 1 }))}
+                  disabled={query.page >= totalPages}
+                >
+                  Berikutnya
+                  <ChevronRight className="ml-1 h-4 w-4" />
+                </Button>
+              </div>
             </div>
           )}
         </CardContent>
