@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import writeXlsxFile from 'write-excel-file/browser';
+import writeXlsxFile from 'write-excel-file/node';
 import { unzipSync } from 'fflate';
 import type { TRF } from '@/types';
 import { buildTRFWorkbook } from './trfWorkbook';
@@ -45,7 +45,7 @@ const fullTRF = {
 
 describe('TRF Excel workbook', () => {
   it('opens a multi-entry workbook with every source record once and lumpsum once', async () => {
-    const bytes = new Uint8Array(await writeXlsxFile(buildTRFWorkbook([fullTRF]), { worker: false }).toArrayBuffer());
+    const bytes = new Uint8Array(await writeXlsxFile(buildTRFWorkbook([fullTRF])).toBuffer());
     const sheets = [1, 2, 3, 4].map(index => workbookRows(bytes, index));
     expect(sheets.map(rows => rows.length - 1)).toEqual([1, 2, 2, 3]);
     expect(sheets[0].flat().filter(value => value === '125000')).toHaveLength(1);
@@ -65,7 +65,7 @@ describe('TRF Excel workbook', () => {
       ...legacy, trfNumber: 'TRF-EMPTY', accommodation: undefined,
       travelPurpose: '', startDate: '', endDate: '', lumpsumAmount: undefined,
     } as TRF;
-    const bytes = new Uint8Array(await writeXlsxFile(buildTRFWorkbook([legacy, empty]), { worker: false }).toArrayBuffer());
+    const bytes = new Uint8Array(await writeXlsxFile(buildTRFWorkbook([legacy, empty])).toBuffer());
     const sheets = [1, 2, 3, 4].map(index => workbookRows(bytes, index));
     expect(sheets.map(rows => rows.length - 1)).toEqual([2, 1, 1, 0]);
     expect(sheets[0][1]).toContain('0');
