@@ -94,6 +94,31 @@ try {
   await check(request(null,'/manpower-dashboard',{action:'snapshot'}),401);
   for (const role of USER_ROLES) await check(request(role,'/manpower-dashboard',{action:'snapshot',asOfDate:'2026-11-24'}),['HOD','HR','PM','SUPER_ADMIN'].includes(role)?200:403);
   await check(request('HR','/manpower-dashboard',{action:'snapshot'}),400);
+  // Point of Hire is an aggregate-only dashboard API. The HOD filter cannot escape its department.
+  await admin`update public.employees set point_of_hire='Surabaya' where id=${owner!.id}`;
+  await admin`update public.employees set point_of_hire='Medan' where id=${other!.id}`;
+  await admin`update public.employees set point_of_hire=null where id=${pic!.id}`;
+  await admin`insert into public.employees(employee_code,employee_name,department,point_of_hire,is_active)
+    values ('HIRE-INACTIVE','Inactive hire fixture','HRMD','Surabaya',false)`;
+  await admin`insert into public.employees(employee_code,employee_name,department,point_of_hire,is_demo)
+    values ('HIRE-DEMO','Demo hire fixture','HRMD','Surabaya',true)`;
+  const hireRequest = (role: UserRole | null, department?: string) => app.request(
+    `/point-of-hire${department ? `?department=${encodeURIComponent(department)}` : ''}`,
+    { headers: role ? { Cookie: cookies.get(role)! } : {} },
+  );
+  await check(hireRequest(null), 401);
+  for (const role of USER_ROLES) await check(hireRequest(role),
+    ['HOD','HR','PM','GA','SUPER_ADMIN'].includes(role) ? 200 : 403);
+  const hodHire = await (await check(hireRequest('HOD', 'Survey'), 200)).json() as { total: number; provinces: {name:string;count:number}[] };
+  assert.equal(hodHire.total, 1);
+  assert.equal(hodHire.provinces.find((item) => item.name === 'Sumatera Utara')?.count, 0);
+  const hrHire = await (await check(hireRequest('HR'), 200)).json() as {total:number;provinces:{count:number}[];abroad:{count:number}[];unmapped:{count:number}[];missing:number};
+  assert.equal(hrHire.total, 3);
+  assert.equal(hrHire.provinces.reduce((sum, item) => sum + item.count, 0) + hrHire.abroad.reduce((sum, item) => sum + item.count, 0)
+    + hrHire.unmapped.reduce((sum, item) => sum + item.count, 0) + hrHire.missing, hrHire.total);
+  await admin`update public.users set department=null where id=${userIds.get('HOD')!}`;
+  await check(hireRequest('HOD'), 403);
+  await admin`update public.users set department='HRMD' where id=${userIds.get('HOD')!}`;
   await check(request(null,'/auth/change-password',{currentPassword:password,newPassword:'Changed123!'}),401);
   const site = (await admin`select id from public.locations where code='WP4-SITE'`)[0]!;
   const profile = { employeeName:'Onboarded Employee',employeeType:'EMPLOYEE',email:'onboarded@example.invalid',phone:'082398454988',

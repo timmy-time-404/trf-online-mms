@@ -8,6 +8,7 @@ import { createEmptyPurposeEntry, parsePurposes } from './components/travelPurpo
 import AccommodationSection from './components/AccommodationSection';
 import type { AccommodationEntry } from './components/accommodationEntries';
 import TravelArrangementSection from './components/TravelArrangementSection';
+import TravelAttention from './components/TravelAttention';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useTRFStore, useAuthStore } from '@/store';
 import type { CreateTRFInput, TravelArrangement, TravelPurposeEntry } from '@/types';
@@ -224,6 +225,7 @@ const TRFNewPage: React.FC = () => {
           arrangements={travelArrangements}
           onChange={setTravelArrangements}
         />
+        <TravelAttention />
       </div>
 
       {/* Action buttons */}

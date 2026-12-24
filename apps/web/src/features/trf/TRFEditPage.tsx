@@ -18,6 +18,7 @@ import { createEmptyPurposeEntry } from './components/travelPurposeEntries';
 import AccommodationSection from './components/AccommodationSection';
 import type { AccommodationEntry } from './components/accommodationEntries';
 import TravelArrangementSection from './components/TravelArrangementSection';
+import TravelAttention from './components/TravelAttention';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { useTRFStore, useAuthStore } from '@/store';
 import {
@@ -340,6 +341,7 @@ const TRFEditPage: React.FC = () => {
           arrangements={travelArrangements}
           onChange={setTravelArrangements}
         />
+        <TravelAttention />
 
         {isHREditApprove && (
           <div className="bg-white border border-gray-200 rounded-xl p-6 space-y-4">
