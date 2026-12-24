@@ -13,6 +13,7 @@ import { createChangePasswordRoutes } from './modules/change-password/routes.ts'
 import { createEmployeeManagementRoutes } from './modules/employee-management/routes.ts';
 import { createRosterOperationsRoutes } from './modules/roster-operations/routes.ts';
 import { createManpowerDashboardRoutes } from './modules/manpower-dashboard/routes.ts';
+import { createPointOfHireRoutes } from './modules/point-of-hire/routes.ts';
 import { createEarlyRecallRoutes } from './modules/early-recall-workflow/routes.ts';
 import { createDocumentRoutes, createPublicDocumentRoutes } from './modules/documents/routes.ts';
 import type { FileStorage } from './modules/documents/storage.ts';
@@ -72,6 +73,7 @@ export const createApp = (database?: ReturnType<typeof openDatabase>, origin?: s
     app.route('/employee-management', createEmployeeManagementRoutes(database, origin));
     app.route('/roster-operations', createRosterOperationsRoutes(database, origin));
     app.route('/manpower-dashboard', createManpowerDashboardRoutes(database, origin));
+    app.route('/point-of-hire', createPointOfHireRoutes(database, origin));
     app.route('/early-recall-workflow', createEarlyRecallRoutes(database, origin));
     app.route('/users', createUsersRoutes(database, origin));
     app.route('/employees', createEmployeesRoutes(database, origin));
