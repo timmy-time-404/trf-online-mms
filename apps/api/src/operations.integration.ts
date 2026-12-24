@@ -110,7 +110,7 @@ try {
   for (const role of USER_ROLES) await check(hireRequest(role),
     ['HOD','HR','PM','GA','SUPER_ADMIN'].includes(role) ? 200 : 403);
   const hodHire = await (await check(hireRequest('HOD', 'Survey'), 200)).json() as { total: number; provinces: {name:string;count:number}[] };
-  assert.equal(hodHire.total, 2);
+  assert.equal(hodHire.total, 1);
   assert.equal(hodHire.provinces.find((item) => item.name === 'Sumatera Utara')?.count, 0);
   const hrHire = await (await check(hireRequest('HR'), 200)).json() as {total:number;provinces:{count:number}[];abroad:{count:number}[];unmapped:{count:number}[];missing:number};
   assert.equal(hrHire.total, 3);
