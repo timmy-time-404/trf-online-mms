@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import StatusBadge from '@/components/common/StatusBadge';
+import RoleFilter, { type RoleFilterValue } from '@/features/admin/users/RoleFilter';
 import { useTRFStore } from '@/store';
 import { AlertTriangle, Building, Crown, FileText, Users } from 'lucide-react';
 
@@ -31,10 +32,12 @@ const TONE = {
 const SuperAdminPage: React.FC = () => {
   const { users, employees, trfs, fetchUsers } = useTRFStore();
   const [activeTab, setActiveTab] = useState('users');
+  const [roleFilter, setRoleFilter] = useState<RoleFilterValue>('ALL');
 
   useEffect(() => { void fetchUsers(); }, [fetchUsers]);
 
   const activeUsers = users.filter((u) => u.is_active !== false).length;
+  const shownUsers = roleFilter === 'ALL' ? users : users.filter((u) => u.role === roleFilter);
   const held = trfs.filter((t) => t.blockedBy);
 
   const stats = [
@@ -85,7 +88,10 @@ const SuperAdminPage: React.FC = () => {
 
         <TabsContent value="users">
           <Card>
-            <CardHeader><CardTitle className="text-lg">User</CardTitle></CardHeader>
+            <CardHeader className="gap-3">
+              <CardTitle className="text-lg">User</CardTitle>
+              <RoleFilter users={users} value={roleFilter} onChange={setRoleFilter} />
+            </CardHeader>
             <CardContent className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-gray-50">
@@ -97,7 +103,7 @@ const SuperAdminPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-200">
-                  {users.map((user) => (
+                  {shownUsers.map((user) => (
                     <tr key={user.id}>
                       <td className="px-4 py-3 font-medium">{user.username}</td>
                       <td className="px-4 py-3"><Badge className={ROLE_BADGE[user.role] ?? ''}>{user.role}</Badge></td>
@@ -105,6 +111,9 @@ const SuperAdminPage: React.FC = () => {
                       <td className="px-4 py-3">{user.is_active === false ? <Badge variant="secondary">Nonaktif</Badge> : <Badge variant="outline">Aktif</Badge>}</td>
                     </tr>
                   ))}
+                  {shownUsers.length === 0 && (
+                    <tr><td colSpan={4} className="px-4 py-6 text-center text-gray-500">Tidak ada user dengan role ini.</td></tr>
+                  )}
                 </tbody>
               </table>
             </CardContent>
