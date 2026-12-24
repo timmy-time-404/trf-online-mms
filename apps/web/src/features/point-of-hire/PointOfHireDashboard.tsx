@@ -7,7 +7,8 @@ const mapPaths = [...indonesiaSvg.matchAll(/<path id="province-(\d+)" d="([^"]+)
   .map((match) => ({ regionCode: match[1], d: match[2] }));
 const colors = ['#dbeafe', '#bfdbfe', '#93c5fd', '#3b82f6', '#1d4ed8'];
 const format = (value: number) => new Intl.NumberFormat('id-ID').format(value);
-const percent = (value: number, total: number) => total ? `${(value / total * 100).toFixed(1)}%` : '0%';
+const percentFormat = new Intl.NumberFormat('id-ID', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const percent = (value: number, total: number) => percentFormat.format(total ? value / total : 0);
 const level = (count: number, max: number) => count && max ? Math.min(5, Math.max(1, Math.ceil(Math.sqrt(count / max) * 5))) : 0;
 
 export default function PointOfHireDashboard({ role, ownDepartment }: { role: string; ownDepartment?: string }) {
@@ -45,7 +46,9 @@ export default function PointOfHireDashboard({ role, ownDepartment }: { role: st
   const unresolved = (data?.missing ?? 0) + (data?.unmapped.reduce((sum, item) => sum + item.count, 0) ?? 0);
   const legend = colors.map((color, index) => {
     const values = provinces.filter((item) => level(item.count, max) === index + 1).map((item) => item.count);
-    return values.length ? { color, label: `${format(Math.min(...values))}–${format(Math.max(...values))}` } : null;
+    if (!values.length) return null;
+    const [low, high] = [Math.min(...values), Math.max(...values)];
+    return { color, label: low === high ? format(low) : `${format(low)}–${format(high)}` };
   }).filter((item): item is { color: string; label: string } => item !== null);
 
   return (
@@ -58,10 +61,10 @@ export default function PointOfHireDashboard({ role, ownDepartment }: { role: st
           <p className="mt-1 text-sm text-gray-600">Asal perekrutan karyawan aktif menurut provinsi</p>
         </div>
         {role === 'HOD' ? <p className="rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-700">{ownDepartment || 'Department belum ditentukan'}</p> : (
-          <label className="text-sm font-medium text-gray-700">
+          <label className="w-full text-sm font-medium text-gray-700 sm:w-auto">
             Department
             <select aria-label="Filter department Point of Hire" value={department} onChange={(event) => changeDepartment(event.target.value)}
-              className="mt-1 block min-h-11 max-w-full rounded-lg border border-gray-300 bg-white px-3 text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
+              className="mt-1 block min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
               <option value="">Semua department</option>
               {data?.departments.map((name) => <option key={name} value={name}>{name}</option>)}
             </select>
@@ -89,7 +92,7 @@ export default function PointOfHireDashboard({ role, ownDepartment }: { role: st
           <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(17rem,1fr)]">
             <div className="min-w-0">
               <div className="relative rounded-lg border border-gray-200 bg-slate-50 p-2 sm:p-4">
-                <svg viewBox="0 0 970 400" role="img" aria-label="Peta Point of Hire Indonesia, 38 provinsi" className="block h-auto w-full">
+                <svg viewBox="0 0 970 400" role="group" aria-label="Peta Point of Hire Indonesia, 38 provinsi" className="block h-auto w-full">
                   {mapPaths.map(({ regionCode, d }) => {
                     const province = provinceByRegion.get(regionCode);
                     const hasData = !!province?.count;
@@ -145,7 +148,7 @@ export default function PointOfHireDashboard({ role, ownDepartment }: { role: st
               <dl className="mt-2 space-y-3 text-sm text-gray-700">
                 <div><dt className="font-medium">Luar negeri</dt><dd>{data.abroad.length ? data.abroad.map((item) => `${item.name} (${format(item.count)})`).join(', ') : '0'}</dd></div>
                 <div><dt className="font-medium">Belum terpetakan</dt><dd className="break-words">{data.unmapped.length ? data.unmapped.map((item) => `${item.value} (${format(item.count)})`).join(', ') : '0'}</dd></div>
-                <div className="flex justify-between"><dt className="font-medium">Kosong</dt><dd className="tabular-nums">{format(data.missing)}</dd></div>
+                <div><dt className="font-medium">Kosong</dt><dd className="tabular-nums">{format(data.missing)}</dd></div>
               </dl>
             </div>
           </div>
