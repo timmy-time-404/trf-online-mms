@@ -46,6 +46,13 @@ beforeEach(() => {
 afterEach(async () => { await unmount(); vi.restoreAllMocks(); });
 
 describe('new TRF session recovery', () => {
+  it('shows Attention after Travel Arrangement and before form actions', async () => {
+    await mount();
+    const attention = container.querySelector('#travel-attention-heading');
+    const actions = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Simpan draft');
+    expect(attention?.textContent).toBe('Attention');
+    expect(attention!.compareDocumentPosition(actions!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
   it('reuses the submission key after a failed request and form recovery', async () => {
     mocks.createTRF.mockResolvedValue(null);
     await mount();
