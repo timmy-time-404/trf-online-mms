@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import {
   Clock,
   Plane,
@@ -16,6 +16,8 @@ import {
 import RecentActivityTable from './components/RecentActivityTable';
 import StatCard from './components/StatCard';
 import WeeklyTravelChart from './components/WeeklyTravelChart';
+
+const PointOfHireDashboard = lazy(() => import('@/features/point-of-hire/PointOfHireDashboard'));
 
 const getScopeDescription = (
   role?: string,
@@ -171,6 +173,12 @@ const DashboardPage: React.FC = () => {
       <div className="w-full">
         <WeeklyTravelChart />
       </div>
+
+      {['HOD', 'HR', 'PM', 'GA', 'SUPER_ADMIN'].includes(currentUser.role) && (
+        <Suspense fallback={<Skeleton className="h-80 w-full rounded-xl" />}>
+          <PointOfHireDashboard role={currentUser.role} ownDepartment={currentUser.department} />
+        </Suspense>
+      )}
 
       {/* Recent Activity */}
       <RecentActivityTable user={currentUser} />
