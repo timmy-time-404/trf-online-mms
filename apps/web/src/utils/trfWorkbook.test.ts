@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import writeXlsxFile from 'write-excel-file/node';
+import writeXlsxFile from 'write-excel-file/browser';
 import { unzipSync } from 'fflate';
 import type { TRF } from '@/types';
 import { buildTRFWorkbook } from './trfWorkbook';
@@ -24,6 +24,16 @@ function workbookRows(bytes: Uint8Array, sheetNumber: number): string[][] {
   );
 }
 
+async function workbookBytes(trfs: TRF[]): Promise<Uint8Array> {
+  const blob = await writeXlsxFile(buildTRFWorkbook(trfs)).toBlob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(blob);
+  });
+}
+
 const fullTRF = {
   trfNumber: 'TRF-MULTI', employeeId: 'employee-1', travelPurpose: 'LEGACY',
   startDate: '2026-01-01', endDate: '2026-01-02', status: 'SUBMITTED',
@@ -45,7 +55,7 @@ const fullTRF = {
 
 describe('TRF Excel workbook', () => {
   it('opens a multi-entry workbook with every source record once and lumpsum once', async () => {
-    const bytes = new Uint8Array(await writeXlsxFile(buildTRFWorkbook([fullTRF])).toBuffer());
+    const bytes = await workbookBytes([fullTRF]);
     const sheets = [1, 2, 3, 4].map(index => workbookRows(bytes, index));
     expect(sheets.map(rows => rows.length - 1)).toEqual([1, 2, 2, 3]);
     expect(sheets[0].flat().filter(value => value === '125000')).toHaveLength(1);
@@ -65,7 +75,7 @@ describe('TRF Excel workbook', () => {
       ...legacy, trfNumber: 'TRF-EMPTY', accommodation: undefined,
       travelPurpose: '', startDate: '', endDate: '', lumpsumAmount: undefined,
     } as TRF;
-    const bytes = new Uint8Array(await writeXlsxFile(buildTRFWorkbook([legacy, empty])).toBuffer());
+    const bytes = await workbookBytes([legacy, empty]);
     const sheets = [1, 2, 3, 4].map(index => workbookRows(bytes, index));
     expect(sheets.map(rows => rows.length - 1)).toEqual([2, 1, 1, 0]);
     expect(sheets[0][1]).toContain('0');
