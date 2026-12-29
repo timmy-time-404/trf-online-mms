@@ -23,22 +23,22 @@
   },
   "dependencies": {
     "@trf/shared": "workspace:*",
-    "@hono/node-server": "^2.1.11",
+    "@hono/node-server": "^2.2.0",
     "@node-rs/argon2": "2.2.2",
     "drizzle-orm": "0.45.4",
-    "hono": "^5.0.2",
-    "postgres": "4.3.0",
+    "hono": "^5.0.6",
+    "postgres": "4.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^24.19.2",
     "eslint": "^10.17.0",
-    "globals": "^17.15.0",
-    "tsx": "^4.23.15",
+    "globals": "^17.15.1",
+    "tsx": "^4.23.16",
     "typescript": "npm:@typescript/typescript6@~6.0.2",
     "typescript-compiler": "npm:typescript@7.0.2",
-    "typescript-eslint": "^8.75.0",
+    "typescript-eslint": "^8.77.0",
     "vitest": "^4.1.12"
   }
 }
